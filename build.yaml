@@ -29,3 +29,8 @@ include:
     shield: sofle_left
     snippet: zmk-usb-logging
     artifact-name: sofle_left_debug
+  - board: nice_nano_v2
+    shield: sofle_left
+    snippet: zmk-usb-logging
+    cmake-args: -DDTS_EXTRA_CPPFLAGS=-DEP_INVERT
+    artifact-name: sofle_left_epinv_debug
