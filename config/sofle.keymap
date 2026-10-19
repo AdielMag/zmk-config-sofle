@@ -107,9 +107,3 @@
     };
 };
 
-/* Test build only: SuperMini clone with inverted VCC switch (P0.13 active-low) */
-#ifdef EP_INVERT
-&{/EXT_POWER} {
-    control-gpios = <&gpio0 13 1>; /* 1 = GPIO_ACTIVE_LOW */
-};
-#endif
