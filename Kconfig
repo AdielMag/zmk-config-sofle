@@ -1,0 +1,60 @@
+# Per-key RGB engine for the Sofle. Replaces ZMK's rgb_underglow.
+
+config RGBPK
+    bool "Per-key RGB LED engine (rgbpk)"
+    default n
+    select LED_STRIP
+    select SPI
+    select ZMK_LOW_PRIORITY_WORK_QUEUE
+
+if RGBPK
+
+config RGBPK_BRT_START
+    int "Start brightness (percent)"
+    range 0 100
+    default 20
+
+config RGBPK_BRT_MAX
+    int "Hard brightness cap (percent): the brightness value never exceeds this"
+    range 1 100
+    default 40
+
+config RGBPK_FPS
+    int "Render frames per second while LEDs are on"
+    range 5 60
+    default 30
+
+config RGBPK_IDLE_OFF
+    bool "Blank LEDs when the keyboard goes idle/sleeps, resume on activity"
+    default y
+
+config RGBPK_ON_START
+    bool "LEDs on at start"
+    default y
+
+config RGBPK_EFF_START
+    int "Start effect (0 solid, 1 breathe, 2 spectrum, 3 swirl)"
+    range 0 3
+    default 3
+
+config RGBPK_SPD_START
+    int "Start animation speed"
+    range 1 5
+    default 3
+
+config RGBPK_HUE_START
+    int "Start hue (degrees)"
+    range 0 359
+    default 0
+
+config RGBPK_SAT_START
+    int "Start saturation (percent)"
+    range 0 100
+    default 100
+
+config RGBPK_REACT_START
+    int "Start keypress effect (0 off, 1 fade, 2 ripple)"
+    range 0 2
+    default 1
+
+endif # RGBPK
