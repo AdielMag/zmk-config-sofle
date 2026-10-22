@@ -12,6 +12,12 @@
 #include <behaviors/rgbpk.dtsi>
 #include <dt-bindings/zmk/ext_power.h>
 
+/* Per-key RGB: 29 LEDs per half (shield default is 36). The keymap is applied after the shield
+ * overlays, so this works for both halves; a separate config/*.overlay is applied too early. */
+&led_strip {
+    chain-length = <29>;
+};
+
 #define BASE 0
 #define LOWER 1
 #define RAISE 2

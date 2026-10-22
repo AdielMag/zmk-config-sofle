@@ -1,5 +1,0 @@
-/* Per-key RGB engine: 29 LEDs per half. Same override as sofle.overlay. ZMK may use either file for
- * sofle_right depending on its candidate search; keep both identical. */
-&led_strip {
-    chain-length = <29>;
-};

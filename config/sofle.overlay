@@ -1,5 +1,0 @@
-/* Per-key RGB engine: 29 LEDs per half (user overlay, applied after the shield overlay;
- * picked up for both sofle_left and sofle_right via ${ZMK_CONFIG}/sofle.overlay). */
-&led_strip {
-    chain-length = <29>;
-};

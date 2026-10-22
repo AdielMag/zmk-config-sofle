@@ -33,7 +33,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define STRIP_NUM_PIXELS DT_PROP(STRIP_CHOSEN, chain_length)
 
 BUILD_ASSERT(STRIP_NUM_PIXELS >= RGBPK_NUM_LEDS,
-             "led_strip chain-length must be >= 29 (see config/sofle.overlay)");
+             "led_strip chain-length must be >= 29 (see sofle.keymap)");
 
 #define BRT_CAP CONFIG_RGBPK_BRT_MAX
 #define FRAME_MS (1000 / CONFIG_RGBPK_FPS)
