@@ -20,6 +20,14 @@
 #include <zmk/event_manager.h>
 #include <zmk/events/activity_state_changed.h>
 #include <zmk/events/layer_state_changed.h>
+
+/* The keymap (and its layer events) only exists on the central half / non-split builds. */
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#define RGBPK_HAS_KEYMAP 1
+#else
+#define RGBPK_HAS_KEYMAP 0
+#endif
+
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keymap.h>
 #include <zmk/workqueue.h>
@@ -350,12 +358,14 @@ static void on_key(uint32_t position, bool pressed) {
 }
 
 static int rgbpk_event_listener(const zmk_event_t *eh) {
+#if RGBPK_HAS_KEYMAP
     const struct zmk_layer_state_changed *le = as_zmk_layer_state_changed(eh);
     if (le) {
         layer_mask = zmk_keymap_layer_state() | 1;
         kick();
         return ZMK_EV_EVENT_BUBBLE;
     }
+#endif
 
     const struct zmk_position_state_changed *pe = as_zmk_position_state_changed(eh);
     if (pe) {
@@ -382,7 +392,9 @@ static int rgbpk_event_listener(const zmk_event_t *eh) {
 
 ZMK_LISTENER(rgbpk, rgbpk_event_listener);
 ZMK_SUBSCRIPTION(rgbpk, zmk_position_state_changed);
+#if RGBPK_HAS_KEYMAP
 ZMK_SUBSCRIPTION(rgbpk, zmk_layer_state_changed);
+#endif
 #if IS_ENABLED(CONFIG_RGBPK_IDLE_OFF)
 ZMK_SUBSCRIPTION(rgbpk, zmk_activity_state_changed);
 #endif
