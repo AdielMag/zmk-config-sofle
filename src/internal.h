@@ -24,5 +24,7 @@ void rgbpk_effects_render(const struct rgbpk_params *p, uint32_t dt_ms, struct l
 /* reactive.c */
 void rgbpk_reactive_clear(void);
 void rgbpk_reactive_press(uint8_t mode, uint8_t led, uint32_t now);
+/* True while any fade/ripple is still animating (renderer then runs at ~60 fps). */
+bool rgbpk_reactive_busy(void);
 /* Blends the keypress overlay towards `hi` in px (uncapped). */
 void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px);

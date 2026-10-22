@@ -37,6 +37,7 @@ BUILD_ASSERT(STRIP_NUM_PIXELS >= RGBPK_NUM_LEDS,
 
 #define BRT_CAP CONFIG_RGBPK_BRT_MAX
 #define FRAME_MS (1000 / CONFIG_RGBPK_FPS)
+#define FAST_FRAME_MS 16 /* while a keypress effect is running */
 #define HUE_STEP 10
 #define SAT_STEP 10
 #define BRT_STEP 10
@@ -80,7 +81,8 @@ static struct k_work_delayable save_work;
 
 static void kick(void) {
     if (strip) {
-        k_work_schedule_for_queue(zmk_workqueue_lowprio_work_q(), &render_work, K_NO_WAIT);
+        /* reschedule, not schedule: a pending 33 ms frame timer must not delay a keypress */
+        k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &render_work, K_NO_WAIT);
     }
 }
 
@@ -143,7 +145,8 @@ static void render(struct k_work *work) {
     }
     lit = true;
 
-    k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &render_work, K_MSEC(FRAME_MS));
+    k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &render_work,
+                                 K_MSEC(rgbpk_reactive_busy() ? FAST_FRAME_MS : FRAME_MS));
 }
 
 /* ---- settings ---- */

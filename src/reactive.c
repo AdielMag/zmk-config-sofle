@@ -77,6 +77,15 @@ void rgbpk_reactive_press(uint8_t mode, uint8_t led, uint32_t now) {
     k_spin_unlock(&lock, key);
 }
 
+bool rgbpk_reactive_busy(void) {
+    bool busy = fade_mask != 0;
+
+    for (int i = 0; i < MAX_RIPPLES; i++) {
+        busy = busy || ripples[i].used;
+    }
+    return busy;
+}
+
 static void blend(struct led_rgb *px, struct led_rgb hi, uint32_t k) {
     /* k: 0..255, towards hi */
     px->r = (uint8_t)((px->r * (255 - k) + hi.r * k) / 255);
