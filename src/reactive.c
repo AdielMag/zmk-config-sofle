@@ -6,15 +6,15 @@
 #include "internal.h"
 
 #define FADE_MS 600
-#define RIPPLE_MS 700
-#define RIPPLE_MAX_R 330 /* in layout units (0..255 box), covers the farthest LED */
-#define RIPPLE_HALF_W 48
+#define RIPPLE_MS_PER_UNIT 2 /* constant wave speed: 0.5 layout units per ms, from any key */
+#define RIPPLE_HALF_W 56
 #define MAX_RIPPLES 4
 
 BUILD_ASSERT(RGBPK_NUM_LEDS <= 32, "fade mask is 32 bits");
 
 struct ripple {
     uint32_t t0;
+    uint16_t dur; /* ms until the wave has passed the farthest LED from the origin */
     uint8_t led;
     bool used;
 };
@@ -70,6 +70,14 @@ void rgbpk_reactive_press(uint8_t mode, uint8_t led, uint32_t now) {
         fade_mask |= (1UL << led);
     } else if (mode == RGBPK_REACT_RIPPLE) {
         ripples[ripple_next].t0 = now;
+        uint32_t maxd = 0;
+        for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
+            int dx = (int)rgbpk_led_x[i] - (int)rgbpk_led_x[led];
+            int dy = (int)rgbpk_led_y[i] - (int)rgbpk_led_y[led];
+            uint32_t d = isqrt32((uint32_t)(dx * dx + dy * dy));
+            maxd = d > maxd ? d : maxd;
+        }
+        ripples[ripple_next].dur = (maxd + RIPPLE_HALF_W) * RIPPLE_MS_PER_UNIT;
         ripples[ripple_next].led = led;
         ripples[ripple_next].used = true;
         ripple_next = (ripple_next + 1) % MAX_RIPPLES;
@@ -106,7 +114,7 @@ void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px) {
         }
     }
     for (int i = 0; i < MAX_RIPPLES; i++) {
-        if (ripples[i].used && age_of(now, ripples[i].t0) >= RIPPLE_MS) {
+        if (ripples[i].used && age_of(now, ripples[i].t0) >= ripples[i].dur) {
             ripples[i].used = false;
         }
     }
@@ -134,8 +142,9 @@ void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px) {
             continue;
         }
         uint32_t age = age_of(now, rip[r].t0);
-        uint32_t radius = age * RIPPLE_MAX_R / RIPPLE_MS;
-        uint32_t life = 255 * (RIPPLE_MS - age) / RIPPLE_MS;
+        uint32_t radius = age / RIPPLE_MS_PER_UNIT;
+        /* fade slowly: still 20% at the end so the far edge of the wave stays visible */
+        uint32_t life = 255 - 200 * age / rip[r].dur;
 
         for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
             int dx = (int)rgbpk_led_x[i] - (int)rgbpk_led_x[rip[r].led];
