@@ -13,6 +13,7 @@
 #include <zmk/keymap.h>
 
 #include <rgbpk/rgbpk.h>
+#include "internal.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -63,6 +64,11 @@ static const struct behavior_parameter_metadata metadata = {
 
 static int on_keymap_binding_pressed(struct zmk_behavior_binding *binding,
                                      struct zmk_behavior_binding_event event) {
+#if IS_ENABLED(CONFIG_RGBPK_SPLIT_SYNC)
+    if (RGBPK_SYNC_IS(binding->param1)) {
+        return rgbpk_split_rx(binding->param1, binding->param2, (uint8_t)event.position);
+    }
+#endif
     switch (binding->param1) {
     case RGB_TOG_CMD:
         return rgbpk_toggle();

@@ -10,6 +10,9 @@ if(CONFIG_RGBPK)
     src/reactive.c
     src/behavior_rgbpk.c
   )
+  if(CONFIG_RGBPK_SPLIT_SYNC)
+    zephyr_library_sources(src/split_sync.c)
+  endif()
   if(CONFIG_RGBPK_HID)
     zephyr_library_sources(src/hid.c)
   endif()

@@ -80,6 +80,12 @@ void rgbpk_engine_refresh(void) { kick(); }
 
 uint32_t rgbpk_engine_layer_mask(void) { return layer_mask; }
 
+/* Peripheral half: the central pushes the active layer mask (split_sync.c). */
+void rgbpk_engine_set_layer_mask(uint32_t mask) {
+    layer_mask = (mask & BIT_MASK(RGBPK_NUM_LAYERS)) | 1;
+    kick();
+}
+
 uint8_t rgbpk_engine_flags(void) {
     return (G.on ? RGBPK_STATE_ON : 0) | (idle_blank ? RGBPK_STATE_IDLE : 0) |
            (walking ? RGBPK_STATE_WALKING : 0);

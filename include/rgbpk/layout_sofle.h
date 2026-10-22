@@ -8,8 +8,9 @@
 
 /* LED order by KiCad switch ref: 30, 24, 18, 12, 6, 5, 11, 17, 23, 29, 28, 22, 16, 10, 4, 3, 9, 15, 21, 27, 26, 20, 14, 8, 2, 1, 19, 13, 7 */
 
+/* ---- left half ---- */
 /* key position -> LED index, 255 = no LED */
-static const uint8_t rgbpk_pos2led[RGBPK_NUM_POS] = {
+static const uint8_t rgbpk_pos2led_left[RGBPK_NUM_POS] = {
       4,   5,  14,  15,  24,  25, 255, 255, 255, 255, 255, 255,
       3,   6,  13,  16,  23,  28, 255, 255, 255, 255, 255, 255,
       2,   7,  12,  17,  22,  27, 255, 255, 255, 255, 255, 255,
@@ -18,9 +19,37 @@ static const uint8_t rgbpk_pos2led[RGBPK_NUM_POS] = {
 };
 
 /* LED position, 0..255, x to the right (outer column left), y down */
-static const uint8_t rgbpk_led_x[RGBPK_NUM_LEDS] = {85, 0, 0, 0, 0, 43, 43, 43, 43, 128, 170, 85, 85, 85, 85, 128, 128, 128, 128, 222, 255, 170, 170, 170, 170, 213, 213, 213, 213};
-static const uint8_t rgbpk_led_y[RGBPK_NUM_LEDS] = {176, 144, 101, 59, 17, 17, 59, 101, 144, 170, 176, 133, 91, 48, 6, 0, 43, 85, 128, 186, 203, 133, 91, 48, 6, 11, 139, 96, 54};
+static const uint8_t rgbpk_led_x_left[29] = {85, 0, 0, 0, 0, 43, 43, 43, 43, 128, 170, 85, 85, 85, 85, 128, 128, 128, 128, 222, 255, 170, 170, 170, 170, 213, 213, 213, 213};
+static const uint8_t rgbpk_led_y_left[29] = {176, 144, 101, 59, 17, 17, 59, 101, 144, 170, 176, 133, 91, 48, 6, 0, 43, 85, 128, 186, 203, 133, 91, 48, 6, 11, 139, 96, 54};
 
 /* swirl hue per LED (column based): 0 outer col, 49 1QAZ, 98 2WSX+GUI, 147 3EDC+Alt,
  * 196 4RFV+Ctrl, 245 5TGB, 252 Lower, 306 Enter */
-static const uint16_t rgbpk_led_hue[RGBPK_NUM_LEDS] = {98, 0, 0, 0, 0, 49, 49, 49, 49, 147, 196, 98, 98, 98, 98, 147, 147, 147, 147, 252, 306, 196, 196, 196, 196, 245, 245, 245, 245};
+static const uint16_t rgbpk_led_hue_left[29] = {98, 0, 0, 0, 0, 49, 49, 49, 49, 147, 196, 98, 98, 98, 98, 147, 147, 147, 147, 252, 306, 196, 196, 196, 196, 245, 245, 245, 245};
+
+/* ---- right half (ASSUMED mirrored LED order; confirm with the walk test) ---- */
+/* same switch refs as the left LEDs; x measured from the inner edge, outer column right;
+ * hue = (539 - left hue) % 360 so the swirl continues across both halves */
+static const uint8_t rgbpk_pos2led_right[RGBPK_NUM_POS] = {
+    255, 255, 255, 255, 255, 255,  25,  24,  15,  14,   5,   4,
+    255, 255, 255, 255, 255, 255,  28,  23,  16,  13,   6,   3,
+    255, 255, 255, 255, 255, 255,  27,  22,  17,  12,   7,   2,
+    255, 255, 255, 255, 255, 255, 255, 255,  26,  21,  18,  11,
+      8,   1, 255, 255, 255, 255, 255,  20,  19,  10,   9,   0,
+};
+
+static const uint8_t rgbpk_led_x_right[29] = {170, 255, 255, 255, 255, 212, 212, 212, 212, 127, 85, 170, 170, 170, 170, 127, 127, 127, 127, 33, 0, 85, 85, 85, 85, 42, 42, 42, 42};
+static const uint8_t rgbpk_led_y_right[29] = {176, 144, 101, 59, 17, 17, 59, 101, 144, 170, 176, 133, 91, 48, 6, 0, 43, 85, 128, 186, 203, 133, 91, 48, 6, 11, 139, 96, 54};
+static const uint16_t rgbpk_led_hue_right[29] = {81, 179, 179, 179, 179, 130, 130, 130, 130, 32, 343, 81, 81, 81, 81, 32, 32, 32, 32, 287, 233, 343, 343, 343, 343, 294, 294, 294, 294};
+
+/* The engine instance of this build uses the map of its own half: peripheral = right. */
+#if defined(CONFIG_ZMK_SPLIT) && !defined(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#define rgbpk_pos2led rgbpk_pos2led_right
+#define rgbpk_led_x rgbpk_led_x_right
+#define rgbpk_led_y rgbpk_led_y_right
+#define rgbpk_led_hue rgbpk_led_hue_right
+#else
+#define rgbpk_pos2led rgbpk_pos2led_left
+#define rgbpk_led_x rgbpk_led_x_left
+#define rgbpk_led_y rgbpk_led_y_left
+#define rgbpk_led_hue rgbpk_led_hue_left
+#endif

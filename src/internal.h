@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <zephyr/drivers/led_strip.h>
 
@@ -51,3 +52,30 @@ uint8_t rgbpk_engine_top_layer(void);
 #define RGBPK_STATE_IDLE BIT(1)
 #define RGBPK_STATE_WALKING BIT(2)
 uint8_t rgbpk_engine_flags(void);
+
+/* config.c: CRC-16/CCITT-FALSE over an arbitrary buffer (same as rgbpk_cfg_crc) */
+uint16_t rgbpk_crc16(const uint8_t *d, size_t n);
+
+/* engine.c: layer mask pushed by the central (peripheral builds have no keymap of their own) */
+void rgbpk_engine_set_layer_mask(uint32_t mask);
+
+/* split_sync.c (Phase 4): central -> peripheral sync, see docs/PROTOCOL.md "Split sync".
+ * The notify calls are no-ops on non-central builds. */
+#if IS_ENABLED(CONFIG_RGBPK_SPLIT_SYNC) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+void rgbpk_split_sync_state(void);   /* global settings + layer mask changed */
+void rgbpk_split_sync_config(void);  /* key table / layer config / everything changed */
+void rgbpk_split_notify_saved(void); /* config was persisted: peripheral persists too */
+#else
+static inline void rgbpk_split_sync_state(void) {}
+static inline void rgbpk_split_sync_config(void) {}
+static inline void rgbpk_split_notify_saved(void) {}
+#endif
+
+/* Sync messages travel as &rgbpk bindings: param1 bits 31..24 = RGBPK_SYNC_MARK | cmd. All real
+ * &rgbpk params are < 64, so the two ranges never collide. */
+#define RGBPK_SYNC_MARK 0xC0
+#define RGBPK_SYNC_IS(p1) (((p1) >> 24) >= RGBPK_SYNC_MARK)
+#if IS_ENABLED(CONFIG_RGBPK_SPLIT_SYNC)
+/* Peripheral side: handle one sync message (param1, param2, event position byte). */
+int rgbpk_split_rx(uint32_t param1, uint32_t param2, uint8_t pos);
+#endif

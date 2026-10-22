@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sofle RGB configurator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Sofle RGB</h1>
+  <span id="conn" class="pill off">Disconnected</span>
+  <span id="fw" class="muted"></span>
+  <span class="spacer"></span>
+  <span id="dirty" class="pill warn" hidden>Unsaved on keyboard</span>
+  <button id="btnConnect" class="primary">Connect</button>
+</header>
+
+<div id="msg" class="msg" hidden><span id="msgText"></span><button id="msgRetry" hidden>Retry</button><button id="msgClose" aria-label="Dismiss">&times;</button></div>
+<div id="progress" class="progress" hidden><div></div></div>
+
+<main id="main" class="disabled">
+  <section class="card board">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="boardwrap"><svg id="board" viewBox="0 0 860 340" role="group" aria-label="Keyboard layout"></svg></div>
+    <p class="muted small">Left half only; right half is not built yet. Click a key to edit. Layer tabs with a dot are active on the keyboard right now.</p>
+  </section>
+
+  <section class="card" id="keyPanel">
+    <h2>Key <span id="keyName" class="muted"></span></h2>
+    <div class="seg" id="modes"></div>
+    <p class="muted small" id="modeHelp"></p>
+    <div id="colorBox">
+      <label class="row">Hue <input type="range" id="kHue" min="0" max="359"><output id="kHueO"></output></label>
+      <label class="row">Sat <input type="range" id="kSat" min="0" max="100"><output id="kSatO"></output></label>
+      <label class="row">Val <input type="range" id="kVal" min="0" max="100"><output id="kValO"></output></label>
+      <div class="swatchrow"><span id="kSw" class="swatch"></span><span class="muted small" id="kValNote"></span></div>
+    </div>
+  </section>
+
+  <section class="card" id="layerPanel">
+    <h2>Layer <span id="layerName" class="muted"></span></h2>
+    <label class="row">Keypress effect <select id="lReact"></select></label>
+    <p class="muted small">Highlight color for keypress effects (value 0 = not used).</p>
+    <label class="row">Hue <input type="range" id="lHue" min="0" max="359"><output id="lHueO"></output></label>
+    <label class="row">Sat <input type="range" id="lSat" min="0" max="100"><output id="lSatO"></output></label>
+    <label class="row">Val <input type="range" id="lVal" min="0" max="100"><output id="lValO"></output></label>
+    <div class="swatchrow"><span id="lSw" class="swatch"></span></div>
+  </section>
+
+  <section class="card" id="globalPanel">
+    <h2>Global</h2>
+    <label class="row">LEDs on <input type="checkbox" id="gOn"></label>
+    <label class="row">Effect <select id="gEffect"></select></label>
+    <label class="row">Keypress effect <select id="gReact"></select></label>
+    <label class="row">Speed <input type="range" id="gSpeed" min="1" max="5"><output id="gSpeedO"></output></label>
+    <label class="row">Hue <input type="range" id="gHue" min="0" max="359"><output id="gHueO"></output></label>
+    <label class="row">Sat <input type="range" id="gSat" min="0" max="100"><output id="gSatO"></output></label>
+    <label class="row">Val <input type="range" id="gVal" min="0" max="40"><output id="gValO"></output></label>
+    <div class="swatchrow"><span id="gSw" class="swatch"></span></div>
+  </section>
+
+  <section class="card actions">
+    <h2>Keyboard</h2>
+    <div class="btns">
+      <button id="btnSave" class="primary">Save to keyboard</button>
+      <button id="btnReload">Re-read from keyboard</button>
+      <button id="btnWalk">LED walk test</button>
+      <button id="btnDefaults" class="danger">Restore defaults</button>
+    </div>
+    <h2>File</h2>
+    <div class="btns">
+      <button id="btnExport">Export JSON</button>
+      <button id="btnImport">Import JSON</button>
+      <input type="file" id="file" accept="application/json,.json" hidden>
+    </div>
+    <p class="muted small">Import uploads and previews live; press Save to keep it.</p>
+  </section>
+</main>
+
+<div id="unsupported" class="card" hidden>
+  <h2>Browser not supported</h2>
+  <p>WebHID is needed. Use Chrome, Edge or another Chromium browser on desktop (Firefox and Safari do not support it). The page must be served over https or http://localhost.</p>
+</div>
+<div id="selftest" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

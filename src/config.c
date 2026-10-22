@@ -52,6 +52,8 @@ static uint16_t crc16(const uint8_t *d, size_t n) {
     return c;
 }
 
+uint16_t rgbpk_crc16(const uint8_t *d, size_t n) { return crc16(d, n); }
+
 uint16_t rgbpk_cfg_crc(const struct rgbpk_cfg *c) {
     return crc16((const uint8_t *)c + offsetof(struct rgbpk_cfg, g),
                  sizeof(*c) - offsetof(struct rgbpk_cfg, g));
@@ -188,6 +190,7 @@ int rgbpk_cfg_apply(const struct rgbpk_cfg *c) {
     rgbpk_effects_reset();
     rgbpk_reactive_clear();
     rgbpk_engine_refresh();
+    rgbpk_split_sync_config();
     return 0;
 }
 
@@ -213,6 +216,7 @@ static void save_work_fn(struct k_work *work) {
         LOG_ERR("rgbpk: saving config failed (%d)", err);
     }
 #endif
+    rgbpk_split_notify_saved();
 }
 
 void rgbpk_cfg_init(void) {
@@ -285,6 +289,7 @@ int rgbpk_restore_defaults(void) {
     k_spin_unlock(&cfg_lock, key);
     rgbpk_effects_reset();
     rgbpk_engine_refresh();
+    rgbpk_split_sync_config();
     return rgbpk_save();
 }
 
@@ -306,6 +311,7 @@ int rgbpk_set_key(uint8_t layer, uint8_t pos, const struct rgbpk_key_entry *e) {
     rgbpk_cfg_init();
     rgbpk_key_pack(rgbpk_cfg.keys[layer][pos], e);
     rgbpk_engine_refresh();
+    rgbpk_split_sync_config();
     return 0;
 }
 
@@ -325,6 +331,7 @@ int rgbpk_set_layer(uint8_t layer, const struct rgbpk_layer_cfg *l) {
     rgbpk_cfg_init();
     rgbpk_cfg.layer[layer] = *l;
     rgbpk_engine_refresh();
+    rgbpk_split_sync_config();
     return 0;
 }
 
@@ -351,5 +358,6 @@ int rgbpk_set_global(const struct rgbpk_global *g) {
         rgbpk_effects_reset();
     }
     rgbpk_engine_refresh();
+    rgbpk_split_sync_state();
     return 0;
 }

@@ -64,3 +64,16 @@ Chunking: 1004 B = 42 chunks of 24 B (last chunk 20 B).
 **UI state:** poll GET_STATE (e.g. 4 Hz) for the active layer / layer mask. The firmware never sends unsolicited reports.
 
 **Reset:** DEFAULTS restores factory colors and saves.
+
+## Split sync (Phase 4: left/central -> right/peripheral)
+Not a HID protocol; internal. The central calls `zmk_split_central_invoke_behavior(0, &rgbpk, ...)` (pressed) with reserved `&rgbpk` params: `param1` bits 31..24 = `0xC0 | cmd` (normal `&rgbpk` params are < 64), 8 data bytes = `param1` low 24 bits + `param2` (LE) + the position byte (BLE keeps 8 bits). The peripheral's `behavior_rgbpk.c` routes them to `rgbpk_split_rx()` (`src/split_sync.c`). The BLE write is unacked and the central queue holds 5 messages, so sends are paced (15 ms) and repeated.
+
+| cmd | data | when |
+|---|---|---|
+| `0 STATE` | w0 = on, react<<1, layer mask<<4; w1 = effect, speed<<4; w2-3 hue; w4 sat; w5 val | global change, connect (sent twice, 250 ms apart) |
+| `1 LAYER` | w0 = layer mask | layer change (sent twice) |
+| `2 BEGIN` | w0 = generation | start of an image; generation seeded from uptime (nonzero); BEGIN repeated at the start of pass 2 |
+| `3 CHUNK` | w0 generation, w1 index (0..84), w2-7 data | 2 passes, 800 ms apart |
+| `4 SAVE` | - | after the central saved: peripheral persists too |
+
+Image = crc16 (CRC-16/CCITT-FALSE of the rest) + global (8 B) + layer cfg (32 B) + key entries of the 29 right-half positions (layer-major) = 506 B / 85 chunks. The peripheral keeps a chunk bitmap per generation, so a chunk lost in pass 1 is filled by pass 2; when complete and the CRC matches it merges the data into its config and applies it live (not persisted until `SAVE`). Triggers: web edits (`apply`/`set_key`/`set_layer`/`set_global`/defaults, 300 ms debounce), layer change, save, and the central's BLE connection to the peripheral (first messages at +0.8 s, image at +1.0 s, whole sequence repeated at +5 s). Left-half key presses never ripple on the right half and vice versa (local only). Until the first sync the peripheral runs on its defaults (same as the central's).

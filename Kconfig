@@ -65,4 +65,13 @@ config RGBPK_HID
       Handles raw HID reports starting with 0x52 (see docs/PROTOCOL.md). Needs the
       zmk-nice-oled raw_hid events; builds without it (right half, no nice_oled) skip it.
 
+config RGBPK_SPLIT_SYNC
+    bool "Central -> peripheral sync of layer, settings and key table (split builds)"
+    default y
+    depends on ZMK_SPLIT && ZMK_SPLIT_BLE
+    help
+      The central pushes state to the other half through zmk_split_central_invoke_behavior using
+      reserved &rgbpk parameters (see docs/PROTOCOL.md, "Split sync"). The peripheral works with
+      its defaults until the first sync arrives.
+
 endif # RGBPK
