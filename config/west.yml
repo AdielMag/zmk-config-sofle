@@ -9,10 +9,10 @@ manifest:
     # Additional modules containing boards/shields/custom code can be listed here as well
     # See https://docs.zephyrproject.org/3.2.0/develop/west/manifest.html#projects
   projects:
-    # fork of ZMK v0.3 + Sofle column-mapped swirl (AdielMag/zmk branch sofle-v0.3)
+    # upstream ZMK v0.3
     - name: zmk
-      remote: adielmag
-      revision: sofle-v0.3
+      remote: zmkfirmware
+      revision: v0.3
       import: app/west.yml
     # OLED status screen (layer, connection, batteries, WPM, Luna)
     # fork of mctechnology17/zmk-nice-oled with idle-art fixes
