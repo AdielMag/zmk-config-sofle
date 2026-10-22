@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  *
- * Per-key LED engine: base effect -> keypress overlay -> strip (brightness value is clamped to BRT_CAP).
+ * Per-key LED engine: base effect -> per-layer key colours -> keypress overlay -> strip
+ * (brightness value is clamped to BRT_CAP).
  * Never touches ext_power (the OLED shares it): "off" and "idle" just write black pixels
  * and stop the render loop.
  */
@@ -18,7 +19,9 @@
 #include <zmk/activity.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/activity_state_changed.h>
+#include <zmk/events/layer_state_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/keymap.h>
 #include <zmk/workqueue.h>
 
 #include "internal.h"
@@ -42,33 +45,13 @@ BUILD_ASSERT(STRIP_NUM_PIXELS >= RGBPK_NUM_LEDS,
 #define SAT_STEP 10
 #define BRT_STEP 10
 #define WALK_STEP_MS 700
-#define SAVE_DELAY_S 5
-#define SETTINGS_VERSION 1
 
-struct rgbpk_state {
-    bool on;
-    uint8_t effect;
-    uint8_t speed;
-    uint8_t react;
-    uint16_t hue;
-    uint8_t sat;
-    uint8_t val;
-};
-
-/* stored under "rgbpk/state" */
-struct rgbpk_saved {
-    uint8_t version;
-    uint8_t on;
-    uint8_t effect;
-    uint8_t speed;
-    uint16_t hue;
-    uint8_t sat;
-    uint8_t val;
-};
+#define G (rgbpk_cfg.g)
 
 static const struct device *strip;
 static struct led_rgb pixels[STRIP_NUM_PIXELS];
-static struct rgbpk_state state;
+static uint8_t led2pos[RGBPK_NUM_LEDS]; /* inverse of rgbpk_pos2led */
+static volatile uint32_t layer_mask = 1; /* active layers, bit = layer id; BASE always on */
 
 static bool idle_blank; /* set by activity IDLE/SLEEP */
 static bool lit;        /* last frame written was not black */
@@ -77,7 +60,6 @@ static uint32_t walk_t0;
 static uint32_t last_frame;
 
 static struct k_work_delayable render_work;
-static struct k_work_delayable save_work;
 
 static void kick(void) {
     if (strip) {
@@ -86,7 +68,72 @@ static void kick(void) {
     }
 }
 
-static bool is_active(void) { return !idle_blank && (state.on || walking); }
+void rgbpk_engine_refresh(void) { kick(); }
+
+static bool is_active(void) { return !idle_blank && (G.on || walking); }
+
+static uint8_t top_layer(void) {
+    uint32_t m = layer_mask;
+
+    for (int l = RGBPK_NUM_LAYERS - 1; l > 0; l--) {
+        if (m & BIT(l)) {
+            return l;
+        }
+    }
+    return 0;
+}
+
+/* Effective keypress effect: highest active layer's override, else the global one. */
+static uint8_t eff_react(void) {
+    uint8_t r = rgbpk_cfg.layer[top_layer()].react;
+
+    return r < RGBPK_REACT_NUMBER ? r : G.react;
+}
+
+/* Per-layer key colours over the base effect. Returns the mask of LEDs excluded from keypress
+ * effects (NO_REACT). Each LED shows the entry of its own position from the highest active layer
+ * whose entry is not TRANS. */
+static uint32_t apply_layers(struct led_rgb *px) {
+    uint32_t excl = 0;
+    uint32_t m = layer_mask | 1;
+
+    for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
+        uint8_t pos = led2pos[i];
+
+        if (pos >= RGBPK_NUM_POS) {
+            continue;
+        }
+        for (int l = RGBPK_NUM_LAYERS - 1; l >= 0; l--) {
+            struct rgbpk_key_entry e;
+
+            if (!(m & BIT(l))) {
+                continue;
+            }
+            rgbpk_key_unpack(rgbpk_cfg.keys[l][pos], &e);
+            if (e.mode == RGBPK_KEY_TRANS) {
+                continue;
+            }
+            switch (e.mode) {
+            case RGBPK_KEY_OFF:
+                px[i] = (struct led_rgb){0};
+                break;
+            case RGBPK_KEY_SOLID:
+                px[i] = rgbpk_hsv_to_rgb(e.hue, e.sat, MIN(e.val, BRT_CAP));
+                break;
+            case RGBPK_KEY_NO_REACT:
+                if (e.val > 0) {
+                    px[i] = rgbpk_hsv_to_rgb(e.hue, e.sat, MIN(e.val, BRT_CAP));
+                }
+                excl |= BIT(i);
+                break;
+            default: /* RGBPK_KEY_EFFECT: keep the base pixel */
+                break;
+            }
+            break;
+        }
+    }
+    return excl;
+}
 
 static void write_black(void) {
     memset(pixels, 0, sizeof(pixels));
@@ -124,18 +171,29 @@ static void render(struct k_work *work) {
         pixels[idx] = rgbpk_hsv_to_rgb(0, 0, BRT_CAP);
     } else {
         const struct rgbpk_params p = {
-            .effect = state.effect,
-            .speed = state.speed,
-            .hue = state.hue,
-            .sat = state.sat,
-            .val = state.val,
+            .effect = G.effect,
+            .speed = G.speed,
+            .hue = G.hue,
+            .sat = G.sat,
+            .val = G.val,
         };
         rgbpk_effects_render(&p, dt, pixels);
+        uint32_t excl = apply_layers(pixels);
 
-        if (state.react != RGBPK_REACT_OFF) {
-            /* highlight: near-white tinted with the complement of the base hue, full value */
-            struct led_rgb hi = rgbpk_hsv_to_rgb((state.hue + 180) % RGBPK_HUE_MAX, 30, BRT_CAP);
-            rgbpk_reactive_apply(now, hi, pixels);
+        if (eff_react() == RGBPK_REACT_OFF) {
+            rgbpk_reactive_clear(); /* lets busy() drop back to the slow frame rate */
+        } else {
+            /* highlight: the layer's colour if set, else near-white tinted with the complement
+             * of the base hue; full value */
+            const struct rgbpk_layer_cfg *lc = &rgbpk_cfg.layer[top_layer()];
+            struct led_rgb hi;
+
+            if (lc->val > 0) {
+                hi = rgbpk_hsv_to_rgb(lc->hue, lc->sat, MIN(lc->val, BRT_CAP));
+            } else {
+                hi = rgbpk_hsv_to_rgb((G.hue + 180) % RGBPK_HUE_MAX, 30, BRT_CAP);
+            }
+            rgbpk_reactive_apply(now, hi, BRT_CAP, excl, pixels);
         }
     }
 
@@ -149,75 +207,13 @@ static void render(struct k_work *work) {
                                  K_MSEC(rgbpk_reactive_busy() ? FAST_FRAME_MS : FRAME_MS));
 }
 
-/* ---- settings ---- */
-
-static void save_state_work(struct k_work *work) {
-#if IS_ENABLED(CONFIG_SETTINGS)
-    struct rgbpk_saved s = {
-        .version = SETTINGS_VERSION,
-        .on = state.on,
-        .effect = state.effect,
-        .speed = state.speed,
-        .hue = state.hue,
-        .sat = state.sat,
-        .val = state.val,
-    };
-    settings_save_one("rgbpk/state", &s, sizeof(s));
-#endif
-}
-
-static int save_state(void) {
-#if IS_ENABLED(CONFIG_SETTINGS)
-    int ret = k_work_reschedule(&save_work, K_SECONDS(SAVE_DELAY_S));
-    return ret < 0 ? ret : 0;
-#else
-    return 0;
-#endif
-}
-
-#if IS_ENABLED(CONFIG_SETTINGS)
-static int rgbpk_settings_set(const char *name, size_t len, settings_read_cb read_cb,
-                              void *cb_arg) {
-    const char *next;
-
-    if (settings_name_steq(name, "state", &next) && !next) {
-        struct rgbpk_saved s;
-
-        if (len != sizeof(s)) {
-            return -EINVAL;
-        }
-        int rc = read_cb(cb_arg, &s, sizeof(s));
-        if (rc < 0) {
-            return rc;
-        }
-        if (s.version != SETTINGS_VERSION || s.effect >= RGBPK_EFFECT_NUMBER ||
-            s.speed < 1 || s.speed > 5 || s.hue >= RGBPK_HUE_MAX || s.sat > RGBPK_SAT_MAX ||
-            s.val > RGBPK_VAL_MAX) {
-            return -EINVAL;
-        }
-        state.on = s.on;
-        state.effect = s.effect;
-        state.speed = s.speed;
-        state.hue = s.hue;
-        state.sat = s.sat;
-        state.val = MIN(s.val, BRT_CAP);
-        rgbpk_effects_reset();
-        kick();
-        return 0;
-    }
-    return -ENOENT;
-}
-
-SETTINGS_STATIC_HANDLER_DEFINE(rgbpk, "rgbpk", NULL, rgbpk_settings_set, NULL, NULL);
-#endif
-
 /* ---- public API ---- */
 
 int rgbpk_get_on(bool *on) {
     if (!strip) {
         return -ENODEV;
     }
-    *on = state.on;
+    *on = G.on;
     return 0;
 }
 
@@ -225,56 +221,56 @@ int rgbpk_on(void) {
     if (!strip) {
         return -ENODEV;
     }
-    state.on = true;
+    G.on = true;
     rgbpk_effects_reset();
     kick();
-    return save_state();
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_off(void) {
     if (!strip) {
         return -ENODEV;
     }
-    state.on = false;
+    G.on = false;
     kick(); /* render() writes one black frame and stops */
-    return save_state();
+    return (rgbpk_cfg_save_later(), 0);
 }
 
-int rgbpk_toggle(void) { return state.on ? rgbpk_off() : rgbpk_on(); }
+int rgbpk_toggle(void) { return G.on ? rgbpk_off() : rgbpk_on(); }
 
 int rgbpk_change_hue(int direction) {
     if (!strip) {
         return -ENODEV;
     }
-    state.hue = (state.hue + RGBPK_HUE_MAX + direction * HUE_STEP) % RGBPK_HUE_MAX;
-    return save_state();
+    G.hue = (G.hue + RGBPK_HUE_MAX + direction * HUE_STEP) % RGBPK_HUE_MAX;
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_change_sat(int direction) {
     if (!strip) {
         return -ENODEV;
     }
-    int s = (int)state.sat + direction * SAT_STEP;
-    state.sat = (uint8_t)CLAMP(s, 0, RGBPK_SAT_MAX);
-    return save_state();
+    int s = (int)G.sat + direction * SAT_STEP;
+    G.sat = (uint8_t)CLAMP(s, 0, RGBPK_SAT_MAX);
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_change_brt(int direction) {
     if (!strip) {
         return -ENODEV;
     }
-    int v = (int)state.val + direction * BRT_STEP;
-    state.val = (uint8_t)CLAMP(v, 0, BRT_CAP);
-    return save_state();
+    int v = (int)G.val + direction * BRT_STEP;
+    G.val = (uint8_t)CLAMP(v, 0, BRT_CAP);
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_change_spd(int direction) {
     if (!strip) {
         return -ENODEV;
     }
-    int s = (int)state.speed + direction;
-    state.speed = (uint8_t)CLAMP(s, 1, 5);
-    return save_state();
+    int s = (int)G.speed + direction;
+    G.speed = (uint8_t)CLAMP(s, 1, 5);
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_select_effect(int effect) {
@@ -284,14 +280,14 @@ int rgbpk_select_effect(int effect) {
     if (effect < 0 || effect >= RGBPK_EFFECT_NUMBER) {
         return -EINVAL;
     }
-    state.effect = effect;
+    G.effect = effect;
     rgbpk_effects_reset();
-    return save_state();
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_cycle_effect(int direction) {
     return rgbpk_select_effect(
-        (state.effect + RGBPK_EFFECT_NUMBER + direction) % RGBPK_EFFECT_NUMBER);
+        (G.effect + RGBPK_EFFECT_NUMBER + direction) % RGBPK_EFFECT_NUMBER);
 }
 
 int rgbpk_set_hsb(uint16_t h, uint8_t s, uint8_t v) {
@@ -301,10 +297,10 @@ int rgbpk_set_hsb(uint16_t h, uint8_t s, uint8_t v) {
     if (h > RGBPK_HUE_MAX || s > RGBPK_SAT_MAX || v > RGBPK_VAL_MAX) {
         return -ENOTSUP;
     }
-    state.hue = h % RGBPK_HUE_MAX;
-    state.sat = s;
-    state.val = MIN(v, BRT_CAP);
-    return save_state();
+    G.hue = h % RGBPK_HUE_MAX;
+    G.sat = s;
+    G.val = MIN(v, BRT_CAP);
+    return (rgbpk_cfg_save_later(), 0);
 }
 
 int rgbpk_walk(void) {
@@ -321,27 +317,46 @@ int rgbpk_cycle_react(void) {
     if (!strip) {
         return -ENODEV;
     }
-    state.react = (state.react + 1) % RGBPK_REACT_NUMBER;
+    G.react = (G.react + 1) % RGBPK_REACT_NUMBER;
     rgbpk_reactive_clear();
-    return 0; /* not persisted in phase 1 */
+    rgbpk_cfg_save_later();
+    return 0;
 }
 
 /* ---- events ---- */
 
 static void on_key(uint32_t position, bool pressed) {
-    if (!pressed || state.react == RGBPK_REACT_OFF || !is_active() || walking ||
-        position >= RGBPK_NUM_POS) {
+    if (position >= RGBPK_NUM_POS) {
         return;
     }
     uint8_t led = rgbpk_pos2led[position];
     if (led == RGBPK_NO_LED) {
         return;
     }
-    rgbpk_reactive_press(state.react, led, k_uptime_get_32());
+    if (!pressed) {
+        /* releases always matter (HELD keys fade out), whatever the current mode */
+        if (rgbpk_reactive_release(led, k_uptime_get_32())) {
+            kick();
+        }
+        return;
+    }
+    uint8_t mode = eff_react();
+
+    if (mode == RGBPK_REACT_OFF || !is_active() || walking) {
+        return;
+    }
+    rgbpk_reactive_press(mode, led, k_uptime_get_32());
     kick();
 }
 
 static int rgbpk_event_listener(const zmk_event_t *eh) {
+    const struct zmk_layer_state_changed *le = as_zmk_layer_state_changed(eh);
+    if (le) {
+        layer_mask = zmk_keymap_layer_state() | 1;
+        kick();
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+
     const struct zmk_position_state_changed *pe = as_zmk_position_state_changed(eh);
     if (pe) {
         on_key(pe->position, pe->state);
@@ -367,6 +382,7 @@ static int rgbpk_event_listener(const zmk_event_t *eh) {
 
 ZMK_LISTENER(rgbpk, rgbpk_event_listener);
 ZMK_SUBSCRIPTION(rgbpk, zmk_position_state_changed);
+ZMK_SUBSCRIPTION(rgbpk, zmk_layer_state_changed);
 #if IS_ENABLED(CONFIG_RGBPK_IDLE_OFF)
 ZMK_SUBSCRIPTION(rgbpk, zmk_activity_state_changed);
 #endif
@@ -376,23 +392,20 @@ ZMK_SUBSCRIPTION(rgbpk, zmk_activity_state_changed);
 static int rgbpk_init(void) {
     const struct device *dev = DEVICE_DT_GET(STRIP_CHOSEN);
 
+    rgbpk_cfg_init();
     k_work_init_delayable(&render_work, render);
-    k_work_init_delayable(&save_work, save_state_work);
+
+    memset(led2pos, RGBPK_NO_LED, sizeof(led2pos));
+    for (int p = 0; p < RGBPK_NUM_POS; p++) {
+        if (rgbpk_pos2led[p] < RGBPK_NUM_LEDS) {
+            led2pos[rgbpk_pos2led[p]] = p;
+        }
+    }
 
     if (!device_is_ready(dev)) {
         LOG_ERR("rgbpk: LED strip device is not ready");
         return -ENODEV;
     }
-
-    state = (struct rgbpk_state){
-        .on = IS_ENABLED(CONFIG_RGBPK_ON_START),
-        .effect = CONFIG_RGBPK_EFF_START,
-        .speed = CONFIG_RGBPK_SPD_START,
-        .react = CONFIG_RGBPK_REACT_START,
-        .hue = CONFIG_RGBPK_HUE_START,
-        .sat = CONFIG_RGBPK_SAT_START,
-        .val = CONFIG_RGBPK_BRT_START,
-    };
 
     strip = dev;
     kick();

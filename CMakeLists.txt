@@ -5,6 +5,7 @@ if(CONFIG_RGBPK)
   zephyr_library_include_directories(include)
   zephyr_library_sources(
     src/engine.c
+    src/config.c
     src/effects.c
     src/reactive.c
     src/behavior_rgbpk.c

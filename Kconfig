@@ -33,8 +33,8 @@ config RGBPK_ON_START
     default y
 
 config RGBPK_EFF_START
-    int "Start effect (0 solid, 1 breathe, 2 spectrum, 3 swirl)"
-    range 0 3
+    int "Start effect (0 solid, 1 breathe, 2 spectrum, 3 swirl, 4 wave, 5 radial, 6 gradient, 7 starlight)"
+    range 0 7
     default 3
 
 config RGBPK_SPD_START
@@ -53,8 +53,8 @@ config RGBPK_SAT_START
     default 100
 
 config RGBPK_REACT_START
-    int "Start keypress effect (0 off, 1 fade, 2 ripple)"
-    range 0 2
+    int "Start keypress effect (0 off, 1 fade, 2 ripple, 3 held, 4 color)"
+    range 0 4
     default 1
 
 endif # RGBPK

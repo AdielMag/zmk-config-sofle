@@ -9,6 +9,8 @@
 #define RIPPLE_MS_PER_UNIT 2 /* constant wave speed: 0.5 layout units per ms, from any key */
 #define RIPPLE_HALF_W 56
 #define MAX_RIPPLES 4
+#define HELD_MAX_MS 15000 /* safety: a missed release must not leave a key lit forever */
+#define COLOR_HUE_STEP 47 /* hue added per keystroke in COLOR mode */
 
 BUILD_ASSERT(RGBPK_NUM_LEDS <= 32, "fade mask is 32 bits");
 
@@ -22,6 +24,10 @@ struct ripple {
 static struct k_spinlock lock;
 static uint32_t fade_t0[RGBPK_NUM_LEDS];
 static uint32_t fade_mask;
+static uint32_t held_mask;  /* subset of fade_mask: key still down, stays at full level */
+static uint32_t color_mask; /* subset of fade_mask: uses fade_hue instead of the highlight */
+static uint16_t fade_hue[RGBPK_NUM_LEDS];
+static uint16_t next_hue;
 static struct ripple ripples[MAX_RIPPLES];
 static uint8_t ripple_next;
 
@@ -53,6 +59,8 @@ static uint32_t isqrt32(uint32_t v) {
 void rgbpk_reactive_clear(void) {
     k_spinlock_key_t key = k_spin_lock(&lock);
     fade_mask = 0;
+    held_mask = 0;
+    color_mask = 0;
     for (int i = 0; i < MAX_RIPPLES; i++) {
         ripples[i].used = false;
     }
@@ -65,9 +73,20 @@ void rgbpk_reactive_press(uint8_t mode, uint8_t led, uint32_t now) {
     }
 
     k_spinlock_key_t key = k_spin_lock(&lock);
-    if (mode == RGBPK_REACT_FADE) {
+    if (mode == RGBPK_REACT_FADE || mode == RGBPK_REACT_HELD || mode == RGBPK_REACT_COLOR) {
+        uint32_t bit = 1UL << led;
+
         fade_t0[led] = now;
-        fade_mask |= (1UL << led);
+        fade_mask |= bit;
+        held_mask &= ~bit;
+        color_mask &= ~bit;
+        if (mode == RGBPK_REACT_HELD) {
+            held_mask |= bit;
+        } else if (mode == RGBPK_REACT_COLOR) {
+            fade_hue[led] = next_hue;
+            next_hue = (next_hue + COLOR_HUE_STEP) % 360;
+            color_mask |= bit;
+        }
     } else if (mode == RGBPK_REACT_RIPPLE) {
         ripples[ripple_next].t0 = now;
         uint32_t maxd = 0;
@@ -83,6 +102,22 @@ void rgbpk_reactive_press(uint8_t mode, uint8_t led, uint32_t now) {
         ripple_next = (ripple_next + 1) % MAX_RIPPLES;
     }
     k_spin_unlock(&lock, key);
+}
+
+bool rgbpk_reactive_release(uint8_t led, uint32_t now) {
+    bool hit = false;
+
+    if (led >= RGBPK_NUM_LEDS) {
+        return false;
+    }
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    if (held_mask & (1UL << led)) {
+        held_mask &= ~(1UL << led);
+        fade_t0[led] = now; /* fade starts at release */
+        hit = true;
+    }
+    k_spin_unlock(&lock, key);
+    return hit;
 }
 
 bool rgbpk_reactive_busy(void) {
@@ -101,16 +136,29 @@ static void blend(struct led_rgb *px, struct led_rgb hi, uint32_t k) {
     px->b = (uint8_t)((px->b * (255 - k) + hi.b * k) / 255);
 }
 
-void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px) {
+void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, uint8_t color_val,
+                          uint32_t exclude_mask, struct led_rgb *px) {
     uint32_t t0[RGBPK_NUM_LEDS];
-    uint32_t mask;
+    uint16_t hue[RGBPK_NUM_LEDS];
+    uint32_t mask, held, colored;
     struct ripple rip[MAX_RIPPLES];
 
     /* snapshot (and expire) under the lock; compute outside it */
     k_spinlock_key_t key = k_spin_lock(&lock);
     for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
-        if ((fade_mask & (1UL << i)) && age_of(now, fade_t0[i]) >= FADE_MS) {
-            fade_mask &= ~(1UL << i);
+        uint32_t bit = 1UL << i;
+
+        if (!(fade_mask & bit)) {
+            continue;
+        }
+        if (held_mask & bit) {
+            if (age_of(now, fade_t0[i]) >= HELD_MAX_MS) {
+                held_mask &= ~bit;
+                fade_t0[i] = now;
+            }
+        } else if (age_of(now, fade_t0[i]) >= FADE_MS) {
+            fade_mask &= ~bit;
+            color_mask &= ~bit;
         }
     }
     for (int i = 0; i < MAX_RIPPLES; i++) {
@@ -119,8 +167,11 @@ void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px) {
         }
     }
     mask = fade_mask;
+    held = held_mask;
+    colored = color_mask;
     for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
         t0[i] = fade_t0[i];
+        hue[i] = fade_hue[i];
     }
     for (int i = 0; i < MAX_RIPPLES; i++) {
         rip[i] = ripples[i];
@@ -130,7 +181,9 @@ void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px) {
     uint32_t k[RGBPK_NUM_LEDS] = {0};
 
     for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
-        if (mask & (1UL << i)) {
+        if (held & (1UL << i)) {
+            k[i] = 255;
+        } else if (mask & (1UL << i)) {
             uint32_t age = age_of(now, t0[i]);
             uint32_t lin = 255 * (FADE_MS - age) / FADE_MS;
             k[i] = lin * lin / 255; /* ease-out */
@@ -163,8 +216,10 @@ void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, struct led_rgb *px) {
     }
 
     for (int i = 0; i < RGBPK_NUM_LEDS; i++) {
-        if (k[i]) {
-            blend(&px[i], hi, k[i] > 255 ? 255 : k[i]);
+        if (k[i] && !(exclude_mask & (1UL << i))) {
+            struct led_rgb c = (colored & (1UL << i)) ? rgbpk_hsv_to_rgb(hue[i], 100, color_val) : hi;
+
+            blend(&px[i], c, k[i] > 255 ? 255 : k[i]);
         }
     }
 }
