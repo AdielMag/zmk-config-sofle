@@ -78,6 +78,13 @@ static void kick(void) {
 
 void rgbpk_engine_refresh(void) { kick(); }
 
+uint32_t rgbpk_engine_layer_mask(void) { return layer_mask; }
+
+uint8_t rgbpk_engine_flags(void) {
+    return (G.on ? RGBPK_STATE_ON : 0) | (idle_blank ? RGBPK_STATE_IDLE : 0) |
+           (walking ? RGBPK_STATE_WALKING : 0);
+}
+
 static bool is_active(void) { return !idle_blank && (G.on || walking); }
 
 static uint8_t top_layer(void) {
@@ -90,6 +97,8 @@ static uint8_t top_layer(void) {
     }
     return 0;
 }
+
+uint8_t rgbpk_engine_top_layer(void) { return top_layer(); }
 
 /* Effective keypress effect: highest active layer's override, else the global one. */
 static uint8_t eff_react(void) {

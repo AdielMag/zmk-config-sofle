@@ -37,6 +37,17 @@ void rgbpk_reactive_apply(uint32_t now, struct led_rgb hi, uint8_t color_val,
 extern struct rgbpk_cfg rgbpk_cfg; /* live config, defaults until settings are loaded */
 void rgbpk_cfg_init(void);         /* idempotent; call before using rgbpk_cfg */
 void rgbpk_cfg_save_later(void);   /* debounced persist */
+uint16_t rgbpk_cfg_crc(const struct rgbpk_cfg *c); /* CRC-16/CCITT-FALSE over bytes 4..end */
+int rgbpk_cfg_check(const struct rgbpk_cfg *c);    /* 0, -ENOTSUP version, -EBADMSG crc, -EINVAL */
+int rgbpk_cfg_apply(const struct rgbpk_cfg *c);    /* check + install live + redraw; no persist */
+void rgbpk_cfg_snapshot(struct rgbpk_cfg *out);    /* consistent copy of live cfg, CRC filled */
 
 /* engine.c: redraw soon after a config change / load */
 void rgbpk_engine_refresh(void);
+/* live state for the web app */
+uint32_t rgbpk_engine_layer_mask(void);
+uint8_t rgbpk_engine_top_layer(void);
+#define RGBPK_STATE_ON BIT(0)
+#define RGBPK_STATE_IDLE BIT(1)
+#define RGBPK_STATE_WALKING BIT(2)
+uint8_t rgbpk_engine_flags(void);

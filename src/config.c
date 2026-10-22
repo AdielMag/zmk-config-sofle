@@ -31,6 +31,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 struct rgbpk_cfg rgbpk_cfg;
 
 static bool inited;
+/* Guards whole-struct copies of rgbpk_cfg (HID apply, snapshots, save snapshot, defaults). Single
+ * field writes from behaviors stay unlocked (one byte/halfword stores are atomic on Cortex-M). */
+static struct k_spinlock cfg_lock;
 static struct k_work_delayable save_work;
 static struct rgbpk_cfg scratch; /* load buffer (boot, main thread) */
 static struct rgbpk_cfg snap;    /* save snapshot (system work queue) */
@@ -49,7 +52,7 @@ static uint16_t crc16(const uint8_t *d, size_t n) {
     return c;
 }
 
-static uint16_t cfg_crc(const struct rgbpk_cfg *c) {
+uint16_t rgbpk_cfg_crc(const struct rgbpk_cfg *c) {
     return crc16((const uint8_t *)c + offsetof(struct rgbpk_cfg, g),
                  sizeof(*c) - offsetof(struct rgbpk_cfg, g));
 }
@@ -142,21 +145,61 @@ static bool layer_valid(const struct rgbpk_layer_cfg *l) {
            l->hue < RGBPK_HUE_MAX && l->sat <= RGBPK_SAT_MAX && l->val <= RGBPK_VAL_MAX;
 }
 
-static bool cfg_valid(const struct rgbpk_cfg *c) {
-    if (c->version != RGBPK_CFG_VERSION || c->crc != cfg_crc(c) || !global_valid(&c->g)) {
-        return false;
+/* 0 if valid, else -ENOTSUP (version), -EBADMSG (CRC) or -EINVAL (a value out of range). */
+int rgbpk_cfg_check(const struct rgbpk_cfg *c) {
+    if (c->version != RGBPK_CFG_VERSION) {
+        return -ENOTSUP;
+    }
+    if (c->crc != rgbpk_cfg_crc(c)) {
+        return -EBADMSG;
+    }
+    if (!global_valid(&c->g)) {
+        return -EINVAL;
     }
     for (int l = 0; l < RGBPK_NUM_LAYERS; l++) {
         if (!layer_valid(&c->layer[l])) {
-            return false;
+            return -EINVAL;
         }
         for (int p = 0; p < RGBPK_NUM_POS; p++) {
             if (!key_valid(c->keys[l][p])) {
-                return false;
+                return -EINVAL;
             }
         }
     }
-    return true;
+    return 0;
+}
+
+static bool cfg_valid(const struct rgbpk_cfg *c) { return rgbpk_cfg_check(c) == 0; }
+
+/* Validates `c` (incl. CRC), clamps g.val to BRT_MAX, replaces the live config and redraws.
+ * Does not persist. Returns the rgbpk_cfg_check() error and leaves the live config untouched. */
+int rgbpk_cfg_apply(const struct rgbpk_cfg *c) {
+    int err = rgbpk_cfg_check(c);
+
+    if (err) {
+        return err;
+    }
+    rgbpk_cfg_init();
+    k_spinlock_key_t key = k_spin_lock(&cfg_lock);
+    memcpy(&rgbpk_cfg, c, sizeof(rgbpk_cfg));
+    rgbpk_cfg.g.on = rgbpk_cfg.g.on ? 1 : 0;
+    rgbpk_cfg.g.val = MIN(rgbpk_cfg.g.val, BRT_CAP);
+    k_spin_unlock(&cfg_lock, key);
+    rgbpk_effects_reset();
+    rgbpk_reactive_clear();
+    rgbpk_engine_refresh();
+    return 0;
+}
+
+/* Consistent copy of the live config with a fresh CRC. */
+void rgbpk_cfg_snapshot(struct rgbpk_cfg *out) {
+    rgbpk_cfg_init();
+    k_spinlock_key_t key = k_spin_lock(&cfg_lock);
+    memcpy(out, &rgbpk_cfg, sizeof(*out));
+    k_spin_unlock(&cfg_lock, key);
+    out->version = RGBPK_CFG_VERSION;
+    out->reserved = 0;
+    out->crc = rgbpk_cfg_crc(out);
 }
 
 /* ---- persistence ---- */
@@ -164,9 +207,7 @@ static bool cfg_valid(const struct rgbpk_cfg *c) {
 static void save_work_fn(struct k_work *work) {
 #if IS_ENABLED(CONFIG_SETTINGS)
     /* copy first so a concurrent edit can't make the CRC disagree with the stored bytes */
-    memcpy(&snap, &rgbpk_cfg, sizeof(snap));
-    snap.version = RGBPK_CFG_VERSION;
-    snap.crc = cfg_crc(&snap);
+    rgbpk_cfg_snapshot(&snap);
     int err = settings_save_one("rgbpk/cfg", &snap, sizeof(snap));
     if (err) {
         LOG_ERR("rgbpk: saving config failed (%d)", err);
@@ -211,7 +252,9 @@ static int cfg_settings_set(const char *name, size_t len, settings_read_cb read_
             LOG_WRN("rgbpk: stored config invalid (version/CRC), using defaults");
             return 0;
         }
+        k_spinlock_key_t key = k_spin_lock(&cfg_lock);
         memcpy(&rgbpk_cfg, &scratch, sizeof(rgbpk_cfg));
+        k_spin_unlock(&cfg_lock, key);
         rgbpk_cfg.g.val = MIN(rgbpk_cfg.g.val, BRT_CAP);
         rgbpk_effects_reset();
         rgbpk_engine_refresh();
@@ -237,7 +280,9 @@ int rgbpk_save(void) {
 
 int rgbpk_restore_defaults(void) {
     rgbpk_cfg_init();
+    k_spinlock_key_t key = k_spin_lock(&cfg_lock);
     cfg_set_defaults(&rgbpk_cfg);
+    k_spin_unlock(&cfg_lock, key);
     rgbpk_effects_reset();
     rgbpk_engine_refresh();
     return rgbpk_save();

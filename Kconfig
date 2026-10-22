@@ -57,4 +57,12 @@ config RGBPK_REACT_START
     range 0 4
     default 1
 
+config RGBPK_HID
+    bool "Web configurator protocol over the zmk-nice-oled raw HID interface"
+    default y
+    depends on NICE_OLED_WIDGET_RAW_HID_DRIVER && (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL)
+    help
+      Handles raw HID reports starting with 0x52 (see docs/PROTOCOL.md). Needs the
+      zmk-nice-oled raw_hid events; builds without it (right half, no nice_oled) skip it.
+
 endif # RGBPK
