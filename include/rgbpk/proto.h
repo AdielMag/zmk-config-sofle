@@ -53,5 +53,6 @@ enum rgbpk_status {
 #define RGBPK_G_HUE 0x10
 #define RGBPK_G_SAT 0x20
 #define RGBPK_G_VAL 0x40
+#define RGBPK_G_FX 0x80
 /* SET_GLOBAL: payload[9] flags (request) */
 #define RGBPK_GF_SAVE_LATER 0x01 /* also schedule the debounced (5 s) save */

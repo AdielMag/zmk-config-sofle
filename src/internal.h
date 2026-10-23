@@ -14,6 +14,7 @@ struct rgbpk_params {
     uint16_t hue;
     uint8_t sat;
     uint8_t val;
+    struct rgbpk_effect_cfg fx;
 };
 
 /* effects.c */

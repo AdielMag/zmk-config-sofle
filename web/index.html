@@ -188,24 +188,51 @@
           </div></div>
 
           <div class="collapse" id="gGradientWrap"><div class="collapse-in">
-            <div class="grouplabel">Gradient spectrum <span data-help="gradient"></span></div>
+            <div class="grouplabel"><span id="gradTitle">Gradient & direction</span> <span data-help="gradient"></span></div>
             <div id="gradPreview" class="fx-preview-bar grad-bar"></div>
+            <div class="grad-stops-row">
+              <button id="gradStop1" type="button" class="grad-stop active" data-stop="1">
+                <i class="color-dot" id="gradDot1"></i> <span>Colour 1 (Start)</span>
+              </button>
+              <button id="gradStop2" type="button" class="grad-stop" data-stop="2">
+                <i class="color-dot" id="gradDot2"></i> <span>Colour 2 (End)</span>
+              </button>
+            </div>
             <div class="grad-labels">
-              <span id="gradStartTxt" class="muted small">Left: #ff0055</span>
-              <span id="gradEndTxt" class="muted small">Right: #00ccff</span>
+              <span id="gradStartTxt" class="muted small">Start: #ff0055</span>
+              <span id="gradEndTxt" class="muted small">End: #00ccff</span>
             </div>
             <div class="grouplabel mt-sm">Presets</div>
             <div class="chips grad-chips" id="gradPresets" role="group" aria-label="Gradient presets"></div>
-            <div class="grouplabel mt-sm">Rotate gradient hues</div>
-            <div class="sliderrow">
-              <input id="gradHue" type="range" min="0" max="359" step="1" class="pk-range pk-hue" aria-label="Gradient start hue">
-              <output id="gradHueO" class="num"></output>
+
+            <div class="grouplabel mt-sm">Direction / Angle</div>
+            <div class="chips angle-chips" id="gradAnglePresets" role="group" aria-label="Direction presets">
+              <button type="button" class="chip angle-chip" data-angle="0">→ 0°</button>
+              <button type="button" class="chip angle-chip" data-angle="90">↓ 90°</button>
+              <button type="button" class="chip angle-chip" data-angle="45">↗ 45°</button>
+              <button type="button" class="chip angle-chip" data-angle="180">← 180°</button>
             </div>
             <div class="sliderrow mt-xs">
-              <span class="muted small">Pastel</span>
-              <input id="gradSat" type="range" min="0" max="100" step="1" class="pk-range sat" aria-label="Gradient saturation">
-              <span class="muted small">Vivid</span>
-              <output id="gradSatO" class="num"></output>
+              <span class="muted small">0°</span>
+              <input id="gradAngle" type="range" min="0" max="359" step="1" class="pk-range angle" aria-label="Direction angle">
+              <output id="gradAngleO" class="num">0°</output>
+            </div>
+          </div></div>
+
+          <div class="collapse" id="gStarlightWrap"><div class="collapse-in">
+            <div class="grouplabel">Star colours</div>
+            <div class="chips" id="starModes" role="radiogroup" aria-label="Starlight colour mode">
+              <button type="button" class="chip" data-starmode="0">Single colour</button>
+              <button type="button" class="chip" data-starmode="1">Multi-colour</button>
+              <button type="button" class="chip" data-starmode="2">Gradient</button>
+            </div>
+            <p class="muted small hint" id="starModeHint">Stars twinkle in one steady colour.</p>
+
+            <div class="grouplabel mt-sm">Amount of stars <span class="grow"></span><span id="starDensityO" class="num">5 / 10</span></div>
+            <div class="sliderrow">
+              <span class="muted small">Few</span>
+              <input id="starDensity" type="range" min="1" max="10" step="1" class="pk-range density" aria-label="Star density">
+              <span class="muted small">A lot</span>
             </div>
           </div></div>
 

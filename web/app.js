@@ -17,6 +17,7 @@ const EFFECT_META = [
   { hue: false, speed: true, d: 'Rainbow rings spread outward from the centre.' },
   { hue: true, speed: false, d: 'A still gradient that shifts hue from left to right.' },
   { hue: true, speed: true, d: 'Keys twinkle on and off at random in your colour.' },
+  { hue: false, speed: false, d: 'No base lighting. Keys stay dark until you type.' },
 ];
 const REACT_DESC = [
   'Nothing happens when you type.',
@@ -37,6 +38,7 @@ const S = {
   dev: null, info: null, cfg: P.defaultConfig(), savedSnap: '', layer: 0, sel: new Set(), primary: null,
   mask: 1, top: 0, dirty: false, pollFails: 0, ready: false,
   pendKeys: new Map(), pendGlobal: null, pendLayer: false, pendFull: false, timers: {},
+  activeStop: 1,
 };
 const brtMax = () => S.info?.brtMax || 40;
 const keyOf = (pos) => S.cfg.keys[S.layer][pos];
@@ -281,15 +283,40 @@ function fitViewBox() {
 }
 
 function fxColor(pos) {
-  const g = S.cfg.g, led = POS2LED[pos], x = LED_X[led], y = LED_Y[led];
-  let hue = g.hue;
+  const g = S.cfg.g, fx = S.cfg.fx || { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0 };
+  const led = POS2LED[pos], x = LED_X[led] ?? 128, y = LED_Y[led] ?? 90;
+  let hue = g.hue, sat = g.sat, val = g.val;
+  if (g.effect === 8) {
+    return { h: 0, s: 0, v: 0 };
+  }
+  const rad = ((fx.angle || 0) * Math.PI) / 180;
+  const proj = (x - 128) * Math.cos(rad) + (y - 90) * Math.sin(rad);
+  const t = Math.max(0, Math.min(1, (proj + 128) / 255));
+  let diff = ((fx.hue2 ?? 180) - g.hue) % 360;
+  if (diff > 180) diff -= 360; else if (diff < -180) diff += 360;
+
   switch (g.effect) {
-    case 6: hue = g.hue + (120 * x) / 255; break;
+    case 4: { // Wave
+      const waveTri = Math.abs((t * 2) % 2 - 1);
+      hue = (g.hue + diff * waveTri + 360) % 360;
+      sat = g.sat + ((fx.sat2 ?? 100) - g.sat) * waveTri;
+      break;
+    }
+    case 6: { // Gradient
+      hue = (g.hue + diff * t + 360) % 360;
+      sat = g.sat + ((fx.sat2 ?? 100) - g.sat) * t;
+      break;
+    }
+    case 7: { // Starlight
+      if (fx.star_mode === 1) hue = (led * 47) % 360;
+      else if (fx.star_mode === 2) hue = (g.hue + diff * ((led % 7) / 6) + 360) % 360;
+      break;
+    }
     case 2: case 3: hue = (x / 255) * 300; break;
     case 5: hue = Math.hypot(x - 128, y - 90) * 2; break;
     default: break;
   }
-  return { h: Math.round(hue) % 360, s: g.sat, v: g.val };
+  return { h: Math.round(hue) % 360, s: Math.round(sat), v: val };
 }
 /** What this key's LED shows on the selected layer, following TRANS down the stack (approximation, no animation). */
 function resolve(pos) {
@@ -445,35 +472,63 @@ function renderLayer() {
   if (keep && keep !== String(S.layer)) src.value = keep;
 }
 const GRADIENT_PRESETS = [
-  { name: 'Sunset', hue: 330, sat: 100 },
-  { name: 'Ocean', hue: 180, sat: 100 },
-  { name: 'Cyberpunk', hue: 280, sat: 100 },
-  { name: 'Fire', hue: 0, sat: 100 },
-  { name: 'Aurora', hue: 120, sat: 100 },
-  { name: 'Forest', hue: 60, sat: 95 },
-  { name: 'Vaporwave', hue: 300, sat: 90 },
+  { name: 'Sunset', h1: 24, s1: 100, h2: 330, s2: 100 },
+  { name: 'Cyberpunk', h1: 180, s1: 100, h2: 300, s2: 100 },
+  { name: 'Ocean', h1: 220, s1: 100, h2: 150, s2: 90 },
+  { name: 'Neon', h1: 85, s1: 100, h2: 275, s2: 100 },
+  { name: 'Fire', h1: 50, s1: 100, h2: 0, s2: 100 },
+  { name: 'Lavender', h1: 260, s1: 75, h2: 20, s2: 85 },
 ];
 
-function renderGradient(hue, sat) {
-  const c1 = P.hsvToRgb(hue, sat, 100);
-  const c2 = P.hsvToRgb((hue + 120) % 360, sat, 100);
-  const css1 = `rgb(${c1.join(',')})`;
-  const css2 = `rgb(${c2.join(',')})`;
-  $('gradPreview').style.background = `linear-gradient(to right, ${css1}, ${css2})`;
-  const toHex = ([r, g, b]) => '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  $('gradStartTxt').textContent = `Left: ${toHex(c1)}`;
-  $('gradEndTxt').textContent = `Right: ${toHex(c2)}`;
-  $('gradHue').value = hue;
-  $('gradHueO').textContent = hue + '°';
-  $('gradSat').value = sat;
-  $('gradSatO').textContent = sat + '%';
+function renderGradient() {
+  const g = S.cfg.g;
+  const fx = S.cfg.fx || { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0 };
+  const c1 = P.hsvToRgb(g.hue, g.sat, 100);
+  const c2 = P.hsvToRgb(fx.hue2, fx.sat2, 100);
+  const hex1 = '#' + c1.map((x) => x.toString(16).padStart(2, '0')).join('');
+  const hex2 = '#' + c2.map((x) => x.toString(16).padStart(2, '0')).join('');
+
+  $('gradDot1').style.background = hex1;
+  $('gradDot2').style.background = hex2;
+  $('gradStartTxt').textContent = `Start: ${hex1} (${g.hue}°)`;
+  $('gradEndTxt').textContent = `End: ${hex2} (${fx.hue2}°)`;
+  $('gradPreview').style.background = `linear-gradient(${fx.angle}deg, ${hex1}, ${hex2})`;
+
+  $('gradAngle').value = fx.angle;
+  $('gradAngleO').textContent = fx.angle + '°';
+
+  $('gradStop1').classList.toggle('active', S.activeStop === 1);
+  $('gradStop2').classList.toggle('active', S.activeStop === 2);
+
+  document.querySelectorAll('.angle-chip').forEach((btn) => {
+    const a = Number(btn.dataset.angle);
+    btn.setAttribute('aria-checked', a === fx.angle);
+  });
 
   const box = $('gradPresets');
   box.querySelectorAll('.grad-chip').forEach((btn) => {
-    const ph = Number(btn.dataset.hue);
-    const match = Math.abs(ph - hue) <= 3 && Math.abs(Number(btn.dataset.sat) - sat) <= 5;
+    const h1 = Number(btn.dataset.h1), h2 = Number(btn.dataset.h2);
+    const match = Math.abs(h1 - g.hue) <= 4 && Math.abs(h2 - fx.hue2) <= 4;
     btn.setAttribute('aria-pressed', match);
   });
+}
+
+function renderStarlight() {
+  const fx = S.cfg.fx || { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0 };
+  const mode = fx.star_mode || 0;
+  document.querySelectorAll('#starModes .chip').forEach((btn) => {
+    const m = Number(btn.dataset.starmode);
+    btn.setAttribute('aria-checked', m === mode);
+  });
+  const hints = [
+    'Stars twinkle in one steady colour.',
+    'Every star twinkles in a random vibrant rainbow hue.',
+    'Stars twinkle in random hues along your chosen gradient.'
+  ];
+  $('starModeHint').textContent = hints[mode] || hints[0];
+  const d = fx.star_density || 5;
+  $('starDensity').value = d;
+  $('starDensityO').textContent = `${d} / 10 (${d <= 3 ? 'Few' : d >= 8 ? 'A lot' : 'Normal'})`;
 }
 
 function renderGlobal() {
@@ -490,25 +545,40 @@ function renderGlobal() {
   $('gEffectHint').textContent = meta.d;
 
   // Effect colour modes:
-  // Rainbow (2 Spectrum, 3 Swirl, 5 Radial)
   const isRainbow = g.effect === 2 || g.effect === 3 || g.effect === 5;
-  // Gradient (6)
-  const isGradient = g.effect === 6;
-  // Solid, Breathe, Wave, Starlight (0, 1, 4, 7)
-  const isColor = !isRainbow && !isGradient;
+  const isGradWave = g.effect === 4 || g.effect === 6;
+  const isStarlight = g.effect === 7;
+  const isNone = g.effect === 8;
+
+  const showGradient = isGradWave || (isStarlight && (S.cfg.fx?.star_mode === 2));
+  const isColor = !isRainbow && !isNone && (!isStarlight || S.cfg.fx?.star_mode !== 1);
 
   setOpen($('gColorWrap'), isColor);
   setOpen($('gRainbowWrap'), isRainbow);
-  setOpen($('gGradientWrap'), isGradient);
+  setOpen($('gGradientWrap'), showGradient);
+  setOpen($('gStarlightWrap'), isStarlight);
 
-  if (isColor) {
-    $('gColorTitle').textContent = g.effect === 4 ? 'Wave base colour' : 'Effect colour';
+  if (showGradient) {
+    $('gradTitle').textContent = g.effect === 4 ? 'Wave gradient & direction' : 'Gradient & direction';
+    renderGradient();
+    if (S.activeStop === 2) {
+      $('gColorTitle').textContent = 'Colour 2 (End stop colour)';
+      pickers.g.set(S.cfg.fx?.hue2 ?? 180, S.cfg.fx?.sat2 ?? 100, g.val);
+    } else {
+      $('gColorTitle').textContent = 'Colour 1 (Start stop colour)';
+      pickers.g.set(g.hue, g.sat, g.val);
+    }
+  } else if (isColor) {
+    $('gColorTitle').textContent = isStarlight ? 'Star colour' : 'Effect colour';
     pickers.g.set(g.hue, g.sat, g.val);
-  } else if (isRainbow) {
+  }
+
+  if (isRainbow) {
     $('gRainbowSat').value = g.sat;
     $('gRainbowSatO').textContent = g.sat + '%';
-  } else if (isGradient) {
-    renderGradient(g.hue, g.sat);
+  }
+  if (isStarlight) {
+    renderStarlight();
   }
 
   setOpen($('gSpeedWrap'), meta.speed);
@@ -552,6 +622,16 @@ function editGlobal(f, group) {
   beginEdit(group || null); Object.assign(g, diff); queueGlobal(diff);
   renderGlobal(); paintBoard(); renderLayer(); touched();
 }
+function editFx(f, group) {
+  if (!S.cfg.fx) S.cfg.fx = { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0 };
+  const fx = S.cfg.fx, diff = {};
+  for (const k in f) if (fx[k] !== f[k]) diff[k] = f[k];
+  if (!Object.keys(diff).length) return;
+  beginEdit(group || null);
+  Object.assign(fx, diff);
+  queueGlobal({ fx: S.cfg.fx });
+  renderGlobal(); paintBoard(); touched();
+}
 function editGlobalHighlight(f, group) {
   beginEdit(group || null);
   for (let i = 0; i < P.NUM_LAYERS; i++) {
@@ -577,15 +657,48 @@ function initUi() {
   radios($('gReact'), P.REACTS.map((n, i) => ({ v: i, label: n })), (v) => editGlobal({ react: Number(v) }), 'chip');
 
   pickers.k = createPicker({ max: 40, onInput: (c) => editKeys({ hue: c.h, sat: c.s, val: c.v }, 'kc' + S.layer) });
-  pickers.g = createPicker({ max: 40, showVal: false, getVal: () => S.cfg.g.val, onInput: (c) => editGlobal({ hue: c.h, sat: c.s }, 'gc') });
+  pickers.g = createPicker({
+    max: 40,
+    showVal: false,
+    getVal: () => S.cfg.g.val,
+    onInput: (c) => {
+      const g = S.cfg.g;
+      const isGradMode = g.effect === 4 || g.effect === 6 || (g.effect === 7 && S.cfg.fx?.star_mode === 2);
+      if (isGradMode && S.activeStop === 2) {
+        editFx({ hue2: c.h, sat2: c.s }, 'gc2');
+      } else {
+        editGlobal({ hue: c.h, sat: c.s }, 'gc');
+      }
+    }
+  });
   pickers.hl = createPicker({ max: 40, onInput: (c) => editGlobalHighlight({ hue: c.h, sat: c.s, val: c.v }, 'ghl') });
   $('keyPicker').append(pickers.k.el); $('gPicker').append(pickers.g.el); $('gHlPicker').append(pickers.hl.el);
 
   // Master brightness & effect sliders
   $('gBrt').addEventListener('input', (e) => editGlobal({ val: Number(e.target.value) }, 'gBrt'));
   $('gRainbowSat').addEventListener('input', (e) => editGlobal({ sat: Number(e.target.value) }, 'rainbowSat'));
-  $('gradHue').addEventListener('input', (e) => editGlobal({ hue: Number(e.target.value) }, 'gradHue'));
-  $('gradSat').addEventListener('input', (e) => editGlobal({ sat: Number(e.target.value) }, 'gradSat'));
+
+  $('gradStop1').onclick = () => { S.activeStop = 1; renderGlobal(); };
+  $('gradStop2').onclick = () => { S.activeStop = 2; renderGlobal(); };
+
+  document.querySelectorAll('.angle-chip').forEach((btn) => {
+    btn.onclick = () => editFx({ angle: Number(btn.dataset.angle) });
+  });
+  $('gradAngle').addEventListener('input', (e) => {
+    const a = Number(e.target.value);
+    $('gradAngleO').textContent = a + '°';
+    editFx({ angle: a }, 'gradAngle');
+  });
+
+  document.querySelectorAll('#starModes .chip').forEach((btn) => {
+    btn.onclick = () => editFx({ star_mode: Number(btn.dataset.starmode) });
+  });
+  $('starDensity').addEventListener('input', (e) => {
+    const d = Number(e.target.value);
+    $('starDensityO').textContent = `${d} / 10`;
+    editFx({ star_density: d }, 'starDensity');
+  });
+
   $('gHlSwitch').onclick = () => {
     const on = $('gHlSwitch').getAttribute('aria-checked') === 'true';
     editGlobalHighlight({ val: on ? 0 : brtMax() });
@@ -593,14 +706,17 @@ function initUi() {
 
   const gp = $('gradPresets');
   GRADIENT_PRESETS.forEach((p) => {
-    const c1 = P.hsvToRgb(p.hue, p.sat, 100);
-    const c2 = P.hsvToRgb((p.hue + 120) % 360, p.sat, 100);
+    const c1 = P.hsvToRgb(p.h1, p.s1, 100);
+    const c2 = P.hsvToRgb(p.h2, p.s2, 100);
     const grad = `linear-gradient(90deg, rgb(${c1.join(',')}), rgb(${c2.join(',')}))`;
     const b = h('button', {
       type: 'button',
       class: 'grad-chip',
-      dataset: { hue: p.hue, sat: p.sat },
-      onclick: () => editGlobal({ hue: p.hue, sat: p.sat }, 'gradPreset')
+      dataset: { h1: p.h1, s1: p.s1, h2: p.h2, s2: p.s2 },
+      onclick: () => {
+        editGlobal({ hue: p.h1, sat: p.s1 }, 'gradPreset');
+        editFx({ hue2: p.h2, sat2: p.s2 }, 'gradPreset');
+      }
     }, h('span', { class: 'grad-swatch', style: `--grad:${grad}` }), p.name);
     gp.appendChild(b);
   });
@@ -692,6 +808,7 @@ async function boot() {
     document.title = 'Sofle RGB configurator (demo)';
     const { demoHid } = await import('./demo.js');
     await guarded(() => useDevice(demoHid()));
+    if (params.has('fx')) editGlobal({ effect: Number(params.get('fx')) });
     const selPos = params.has('key') ? Number(params.get('key')) : 14;
     if (LEFT.includes(selPos)) setSel(new Set([selPos]), selPos);
     return;

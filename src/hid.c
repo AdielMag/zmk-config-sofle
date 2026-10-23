@@ -103,7 +103,7 @@ static uint8_t handle(const uint8_t *rq) {
         if (off >= CFG_SIZE) {
             return RGBPK_ST_BAD_ARG;
         }
-        if (off == 0 || !rd_valid) {
+        if (off == 0) {
             rgbpk_cfg_snapshot(&rd); /* one consistent image per download */
             rd_valid = true;
         }
@@ -187,6 +187,17 @@ static uint8_t handle(const uint8_t *rq) {
         err = rgbpk_set_global(&g);
         if (err) {
             return status_from_err(err);
+        }
+        if (mask & RGBPK_G_FX) {
+            struct rgbpk_effect_cfg fx;
+            if (rgbpk_get_fx(&fx) == 0) {
+                fx.hue2 = sys_get_le16(&in[10]);
+                fx.sat2 = in[12];
+                fx.angle = sys_get_le16(&in[13]);
+                fx.star_density = in[15];
+                fx.star_mode = in[16];
+                rgbpk_set_fx(&fx);
+            }
         }
         if (mask & RGBPK_G_REACT) {
             rgbpk_reactive_clear();

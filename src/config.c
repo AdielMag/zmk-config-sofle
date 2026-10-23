@@ -86,10 +86,14 @@ static void cfg_set_defaults(struct rgbpk_cfg *c) {
     c->g.sat = CONFIG_RGBPK_SAT_START;
     c->g.val = MIN(CONFIG_RGBPK_BRT_START, BRT_CAP);
 
-    for (int l = 0; l < RGBPK_NUM_LAYERS; l++) {
-        c->layer[l].react = RGBPK_LAYER_REACT_INHERIT;
-        c->layer[l].decay = 60;
-    }
+    c->layer[0].react = RGBPK_LAYER_REACT_INHERIT;
+    c->layer[0].decay = 60;
+
+    c->fx.hue2 = 180;
+    c->fx.sat2 = 100;
+    c->fx.angle = 0;
+    c->fx.star_density = 5;
+    c->fx.star_mode = 0;
 
     /* BASE (0): all TRANS, the base effect shows through. */
 
@@ -147,6 +151,11 @@ static bool layer_valid(const struct rgbpk_layer_cfg *l) {
            l->hue < RGBPK_HUE_MAX && l->sat <= RGBPK_SAT_MAX && l->val <= RGBPK_VAL_MAX;
 }
 
+static bool fx_valid(const struct rgbpk_effect_cfg *fx) {
+    return fx->hue2 < RGBPK_HUE_MAX && fx->sat2 <= RGBPK_SAT_MAX && fx->angle < 360 &&
+           fx->star_density <= 10 && fx->star_mode <= 2;
+}
+
 /* 0 if valid, else -ENOTSUP (version), -EBADMSG (CRC) or -EINVAL (a value out of range). */
 int rgbpk_cfg_check(const struct rgbpk_cfg *c) {
     if (c->version != RGBPK_CFG_VERSION) {
@@ -158,10 +167,13 @@ int rgbpk_cfg_check(const struct rgbpk_cfg *c) {
     if (!global_valid(&c->g)) {
         return -EINVAL;
     }
+    if (!layer_valid(&c->hl)) {
+        return -EINVAL;
+    }
+    if (!fx_valid(&c->fx)) {
+        return -EINVAL;
+    }
     for (int l = 0; l < RGBPK_NUM_LAYERS; l++) {
-        if (!layer_valid(&c->layer[l])) {
-            return -EINVAL;
-        }
         for (int p = 0; p < RGBPK_NUM_POS; p++) {
             if (!key_valid(c->keys[l][p])) {
                 return -EINVAL;
@@ -357,6 +369,26 @@ int rgbpk_set_global(const struct rgbpk_global *g) {
     if (effect_changed) {
         rgbpk_effects_reset();
     }
+    rgbpk_engine_refresh();
+    rgbpk_split_sync_state();
+    return 0;
+}
+
+int rgbpk_get_fx(struct rgbpk_effect_cfg *out) {
+    if (!out) {
+        return -EINVAL;
+    }
+    rgbpk_cfg_init();
+    *out = rgbpk_cfg.fx;
+    return 0;
+}
+
+int rgbpk_set_fx(const struct rgbpk_effect_cfg *fx) {
+    if (!fx || !fx_valid(fx)) {
+        return -EINVAL;
+    }
+    rgbpk_cfg_init();
+    rgbpk_cfg.fx = *fx;
     rgbpk_engine_refresh();
     rgbpk_split_sync_state();
     return 0;

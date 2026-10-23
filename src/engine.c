@@ -197,6 +197,7 @@ static void render(struct k_work *work) {
             .hue = G.hue,
             .sat = G.sat,
             .val = G.val,
+            .fx = rgbpk_cfg.fx,
         };
         rgbpk_effects_render(&p, dt, pixels);
         uint32_t excl = apply_layers(pixels);

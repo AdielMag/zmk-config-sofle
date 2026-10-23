@@ -19,6 +19,7 @@ enum rgbpk_effect {
     RGBPK_EFFECT_RADIAL,    /* hue rings expanding from the centre */
     RGBPK_EFFECT_GRADIENT,  /* static hue gradient along x: hue .. hue+120 */
     RGBPK_EFFECT_STARLIGHT, /* random twinkles */
+    RGBPK_EFFECT_NONE,      /* no base lighting; keys dark until typed */
     RGBPK_EFFECT_NUMBER,
 };
 
@@ -55,5 +56,7 @@ int rgbpk_get_layer(uint8_t layer, struct rgbpk_layer_cfg *out);
 int rgbpk_set_layer(uint8_t layer, const struct rgbpk_layer_cfg *l);
 int rgbpk_get_global(struct rgbpk_global *out);
 int rgbpk_set_global(const struct rgbpk_global *g);
+int rgbpk_get_fx(struct rgbpk_effect_cfg *out);
+int rgbpk_set_fx(const struct rgbpk_effect_cfg *fx);
 int rgbpk_save(void);
 int rgbpk_restore_defaults(void); /* resets the live config to defaults and persists it */

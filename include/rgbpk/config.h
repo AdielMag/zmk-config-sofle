@@ -69,12 +69,27 @@ struct __attribute__((packed)) rgbpk_layer_cfg {
     uint8_t val;
 };
 
+struct __attribute__((packed)) rgbpk_effect_cfg {
+    uint16_t hue2;        /* 0..359, secondary/end hue for gradient & wave */
+    uint8_t sat2;         /* 0..100, secondary/end sat */
+    uint16_t angle;       /* 0..359, angle in degrees (0=L->R, 90=T->B) */
+    uint8_t star_density; /* 1..10, starlight spawn density */
+    uint8_t star_mode;    /* 0=single, 1=rainbow/multi, 2=gradient */
+    uint8_t reserved[17]; /* pads to 24 bytes */
+};
+
 struct __attribute__((packed)) rgbpk_cfg {
     uint8_t version;
     uint8_t reserved;
     uint16_t crc;
     struct rgbpk_global g;
-    struct rgbpk_layer_cfg layer[RGBPK_NUM_LAYERS];
+    union {
+        struct rgbpk_layer_cfg layer[RGBPK_NUM_LAYERS];
+        struct {
+            struct rgbpk_layer_cfg hl;
+            struct rgbpk_effect_cfg fx;
+        };
+    };
     uint8_t keys[RGBPK_NUM_LAYERS][RGBPK_NUM_POS][4];
 };
 

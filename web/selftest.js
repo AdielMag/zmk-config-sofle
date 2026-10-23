@@ -66,11 +66,12 @@ export const tests = [
   ['config pack/unpack round trip + CRC', () => {
     const c = P.defaultConfig();
     c.g = { on: 1, effect: 5, speed: 4, react: 2, hue: 333, sat: 80, val: 30 };
-    c.layers[2] = { react: 3, decay: 1, ripple_speed: 2, flags: 0, hue: 270, sat: 99, val: 60 };
+    c.fx = { hue2: 270, sat2: 90, angle: 45, star_density: 8, star_mode: 2 };
+    c.layers[0] = { react: 0xff, decay: 60, ripple_speed: 0, flags: 0, hue: 120, sat: 100, val: 30 };
     c.keys[3][59] = { mode: 3, hue: 359, sat: 1, val: 2 }; c.keys[1][0] = { mode: 2, hue: 128, sat: 50, val: 100 };
     const b = P.packConfig(c); eq(b.length, 1004); eq(P.checkConfigImage(b), null);
     eq([b[0], b[1]], [2, 0]); eq(P.u16(b, 2), P.crc16(b, 4, 1004));
-    eq(b[4 + 4], 333 & 255); eq(b[12], 0xff); eq(b[12 + 2 * 8], 3);
+    eq(b[4 + 4], 333 & 255); eq(b[12], 0xff);
     eq(P.unpackConfig(b), c);
     b[500] ^= 1; if (!/CRC/.test(P.checkConfigImage(b))) throw new Error('corruption not detected');
   }],

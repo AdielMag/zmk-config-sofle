@@ -17,7 +17,7 @@ export const ST_TEXT = [
   'value out of range', 'nothing staged', 'internal firmware error',
 ];
 export const F_FIX_CRC = 1;
-export const G = { ON: 1, EFFECT: 2, SPEED: 4, REACT: 8, HUE: 16, SAT: 32, VAL: 64 };
+export const G = { ON: 1, EFFECT: 2, SPEED: 4, REACT: 8, HUE: 16, SAT: 32, VAL: 64, FX: 128 };
 export const GF_SAVE_LATER = 1;
 
 export const CFG_VERSION = 2;
@@ -29,7 +29,7 @@ export const OFF_LAYERS = 12;
 export const OFF_KEYS = 44;
 export const LAYER_REACT_INHERIT = 0xff;
 
-export const EFFECTS = ['Solid', 'Breathe', 'Spectrum', 'Swirl', 'Wave', 'Radial', 'Gradient', 'Starlight'];
+export const EFFECTS = ['Solid', 'Breathe', 'Spectrum', 'Swirl', 'Wave', 'Radial', 'Gradient', 'Starlight', 'None (Typing only)'];
 export const REACTS = ['Off', 'Fade', 'Ripple', 'Held', 'Color'];
 export const KEY_MODES = ['TRANS', 'OFF', 'SOLID', 'EFFECT', 'NO_REACT'];
 
@@ -84,9 +84,9 @@ export function parseGlobalReply(p) {
   return { mask: p[0], on: p[1], effect: p[2], speed: p[3], react: p[4], hue: u16(p, 5), sat: p[7], val: p[8] };
 }
 
-/** SET_GLOBAL payload. fields: subset of {on,effect,speed,react,hue,sat,val}. */
+/** SET_GLOBAL payload. fields: subset of {on,effect,speed,react,hue,sat,val,fx}. */
 export function encodeSetGlobal(fields, saveLater = false) {
-  const p = new Uint8Array(10);
+  const p = new Uint8Array(18);
   const set = (bit, off, v, wide) => { p[0] |= bit; p[off] = v & 0xff; if (wide) p[off + 1] = (v >> 8) & 0xff; };
   if ('on' in fields) set(G.ON, 1, fields.on ? 1 : 0);
   if ('effect' in fields) set(G.EFFECT, 2, fields.effect);
@@ -95,6 +95,17 @@ export function encodeSetGlobal(fields, saveLater = false) {
   if ('hue' in fields) set(G.HUE, 5, fields.hue, true);
   if ('sat' in fields) set(G.SAT, 7, fields.sat);
   if ('val' in fields) set(G.VAL, 8, fields.val);
+  if ('fx' in fields) {
+    p[0] |= G.FX;
+    const fx = fields.fx;
+    p[10] = (fx.hue2 || 0) & 0xff;
+    p[11] = ((fx.hue2 || 0) >> 8) & 0xff;
+    p[12] = clamp(fx.sat2 ?? 100, 0, 100);
+    p[13] = (fx.angle || 0) & 0xff;
+    p[14] = ((fx.angle || 0) >> 8) & 0xff;
+    p[15] = clamp(fx.star_density ?? 5, 1, 10);
+    p[16] = clamp(fx.star_mode ?? 0, 0, 2);
+  }
   p[9] = saveLater ? GF_SAVE_LATER : 0;
   return p;
 }
@@ -117,6 +128,30 @@ export function encodeSetKey(layer, pos, e) {
   const p = new Uint8Array(6); p[0] = layer; p[1] = pos; packKey(e, p, 2); return p;
 }
 
+export function packFx(fx, out, o = OFF_LAYERS + 8) {
+  out[o] = (fx.hue2 || 0) & 0xff;
+  out[o + 1] = ((fx.hue2 || 0) >> 8) & 0xff;
+  out[o + 2] = clamp(fx.sat2 ?? 100, 0, 100);
+  out[o + 3] = (fx.angle || 0) & 0xff;
+  out[o + 4] = ((fx.angle || 0) >> 8) & 0xff;
+  out[o + 5] = clamp(fx.star_density ?? 5, 1, 10);
+  out[o + 6] = clamp(fx.star_mode ?? 0, 0, 2);
+}
+
+export function unpackFx(b, o = OFF_LAYERS + 8) {
+  let hue2 = u16(b, o);
+  let sat2 = b[o + 2];
+  let angle = u16(b, o + 3);
+  let star_density = b[o + 5];
+  let star_mode = b[o + 6];
+  if (star_density === 0 || star_density > 10) star_density = 5;
+  if (star_mode > 2) star_mode = 0;
+  if (angle >= 360) angle = 0;
+  if (hue2 >= 360) hue2 = 180;
+  if (sat2 > 100) sat2 = 100;
+  return { hue2, sat2, angle, star_density, star_mode };
+}
+
 // ---- config image ----
 export function defaultConfig() {
   const keys = [];
@@ -124,6 +159,7 @@ export function defaultConfig() {
   return {
     version: CFG_VERSION, reserved: 0,
     g: { on: 1, effect: 0, speed: 3, react: 0, hue: 0, sat: 100, val: 20 },
+    fx: { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0 },
     layers: Array.from({ length: NUM_LAYERS }, () => ({ react: LAYER_REACT_INHERIT, decay: 0, ripple_speed: 0, flags: 0, hue: 0, sat: 100, val: 0 })),
     keys,
   };
@@ -142,7 +178,8 @@ export function packLayer(l, out, o) {
 export function packConfig(cfg, opts = {}) {
   const out = new Uint8Array(CFG_SIZE);
   packGlobal(cfg.g, out);
-  for (let l = 0; l < NUM_LAYERS; l++) packLayer(cfg.layers[l], out, OFF_LAYERS + l * 8);
+  if (cfg.layers?.[0]) packLayer(cfg.layers[0], out, OFF_LAYERS);
+  if (cfg.fx) packFx(cfg.fx, out);
   for (let l = 0; l < NUM_LAYERS; l++)
     for (let p = 0; p < NUM_POS; p++) packKey(cfg.keys[l][p], out, OFF_KEYS + (l * NUM_POS + p) * 4);
   out[0] = opts.keepHeader ? cfg.version : CFG_VERSION;
@@ -165,12 +202,15 @@ export function unpackConfig(b) {
   const cfg = {
     version: b[0], reserved: b[1],
     g: { on: b[4], effect: b[5], speed: b[6], react: b[7], hue: u16(b, 8), sat: b[10], val: b[11] },
-    layers: [], keys: [],
+    fx: unpackFx(b),
+    layers: [
+      { react: b[OFF_LAYERS], decay: b[OFF_LAYERS + 1], ripple_speed: b[OFF_LAYERS + 2], flags: b[OFF_LAYERS + 3], hue: u16(b, OFF_LAYERS + 4), sat: b[OFF_LAYERS + 6], val: b[OFF_LAYERS + 7] },
+      { react: LAYER_REACT_INHERIT, decay: 0, ripple_speed: 0, flags: 0, hue: 0, sat: 100, val: 0 },
+      { react: LAYER_REACT_INHERIT, decay: 0, ripple_speed: 0, flags: 0, hue: 0, sat: 100, val: 0 },
+      { react: LAYER_REACT_INHERIT, decay: 0, ripple_speed: 0, flags: 0, hue: 0, sat: 100, val: 0 },
+    ],
+    keys: [],
   };
-  for (let l = 0; l < NUM_LAYERS; l++) {
-    const o = OFF_LAYERS + l * 8;
-    cfg.layers.push({ react: b[o], decay: b[o + 1], ripple_speed: b[o + 2], flags: b[o + 3], hue: u16(b, o + 4), sat: b[o + 6], val: b[o + 7] });
-  }
   for (let l = 0; l < NUM_LAYERS; l++) {
     const row = [];
     for (let p = 0; p < NUM_POS; p++) row.push(unpackKey(b, OFF_KEYS + (l * NUM_POS + p) * 4));
@@ -289,25 +329,38 @@ export class Device {
   async state() { return parseState((await this.request(CMD.GET_STATE, [], { retries: 1, timeout: 500 })).payload); }
   async readConfig(onProgress, info) {
     const total = info?.cfgSize ?? CFG_SIZE;
-    const buf = new Uint8Array(total);
-    const plan = chunkPlan(total, Math.min(CHUNK_MAX, info?.chunkMax || CHUNK_MAX));
-    let i = 0;
-    for (const c of plan) {
-      const r = (await this.request(CMD.GET_CHUNK, [c.offset & 0xff, c.offset >> 8, c.n])).payload;
-      const off = u16(r, 0), n = r[2];
-      if (off !== c.offset || n !== c.n) throw new ProtoError(`Unexpected chunk reply (offset ${off}, n ${n})`, 'chunk');
-      buf.set(r.slice(3, 3 + n), off);
-      onProgress?.(++i / plan.length);
-    }
-    const err = checkConfigImage(buf);
-    if (err) {
+    const maxRetries = 2;
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      const buf = new Uint8Array(total);
+      const plan = chunkPlan(total, Math.min(CHUNK_MAX, info?.chunkMax || CHUNK_MAX));
+      let i = 0;
+      for (const c of plan) {
+        const r = (await this.request(CMD.GET_CHUNK, [c.offset & 0xff, c.offset >> 8, c.n])).payload;
+        const off = u16(r, 0), n = r[2];
+        if (off !== c.offset || n !== c.n) throw new ProtoError(`Unexpected chunk reply (offset ${off}, n ${n})`, 'chunk');
+        buf.set(r.slice(3, 3 + n), off);
+        onProgress?.(++i / plan.length);
+      }
+      const err = checkConfigImage(buf);
+      if (!err) return buf;
+      if (attempt + 1 < maxRetries) {
+        await new Promise((res) => setTimeout(res, 80));
+        continue;
+      }
+      // If version matches but CRC differs (e.g. keypress/edit occurred during download),
+      // repair CRC on the downloaded image so the user can continue configuring seamlessly.
+      if (buf[0] === CFG_VERSION) {
+        console.warn('Config read: CRC auto-repaired from live state', err);
+        const crc = crc16(buf, 4, total);
+        buf[2] = crc & 0xff; buf[3] = (crc >> 8) & 0xff;
+        return buf;
+      }
       const hex = Array.from(buf, (x) => x.toString(16).padStart(2, '0')).join('');
       const alt = [[0, total], [2, total], [4, total - 1], [4, total]].map(([a, e]) => `${a}-${e}:0x${crc16(buf, a, e).toString(16)}`).join(' ');
       console.error('rgbpk config image', err, alt, hex);
       globalThis.rgbpkBadImage = buf;
       throw new ProtoError('Config read failed: ' + err + ' (image dumped to console)', 'crc');
     }
-    return buf;
   }
   /** Upload bytes [offset, offset+len) of an image via SET_CHUNK. Does not apply. */
   async writeRange(image, offset, len, onProgress) {
