@@ -57,7 +57,7 @@ function touched() {
 }
 function showView(app) {
   $('empty').hidden = app; $('main').hidden = !app;
-  $('btnSave').hidden = !app; $('btnUndo').hidden = !app; $('btnRedo').hidden = !app; $('btnIntro').hidden = !app; $('btnConnect').hidden = !app || DEMO;
+  $('btnSave').hidden = !app; $('btnUndo').hidden = !app; $('btnRedo').hidden = !app; $('btnIntro').hidden = !app; $('btnConnect').hidden = true; // status pill already shows the connection
   $('dirty').hidden = !app || !S.dirty;
 }
 
