@@ -492,13 +492,17 @@ function renderGradient() {
   $('gradDot2').style.background = hex2;
   $('gradStartTxt').textContent = hex1;
   $('gradEndTxt').textContent = hex2;
-  $('gradPreview').style.background = `linear-gradient(${fx.angle}deg, ${hex1}, ${hex2})`;
+  $('gradPreview').style.background = `linear-gradient(90deg, ${hex1}, ${hex2})`;
+  $('gradDial').style.background = `linear-gradient(${fx.angle + 90}deg, ${hex1}, ${hex2})`;
+  $('gradKnob').style.transform = `rotate(${fx.angle}deg) translateX(var(--gr))`;
+  $('gradDial').setAttribute('aria-valuenow', fx.angle);
+  if (document.activeElement !== $('gradAngle')) $('gradAngle').value = fx.angle;
 
-  $('gradAngle').value = fx.angle;
-  $('gradAngleO').textContent = fx.angle + '°';
 
-  $('gradStop1').classList.toggle('active', S.activeStop === 1);
-  $('gradStop2').classList.toggle('active', S.activeStop === 2);
+  for (const n of [1, 2]) {
+    $('gradStop' + n).classList.toggle('active', S.activeStop === n);
+    document.querySelector(`.glabel[data-stop="${n}"]`).classList.toggle('active', S.activeStop === n);
+  }
 
   const box = $('gradPresets');
   box.querySelectorAll('.grad-chip').forEach((btn) => {
@@ -677,11 +681,25 @@ function initUi() {
   document.querySelectorAll('.angle-chip').forEach((btn) => {
     btn.onclick = () => editFx({ angle: Number(btn.dataset.angle) });
   });
-  $('gradAngle').addEventListener('input', (e) => {
-    const a = Number(e.target.value);
-    $('gradAngleO').textContent = a + '°';
+  document.querySelectorAll('.glabel').forEach((b) => { b.onclick = () => { S.activeStop = Number(b.dataset.stop); renderGlobal(); }; });
+  const setAngle = (a, snap) => {
+    a = ((Math.round(a) % 360) + 360) % 360;
+    if (snap) for (const t of [0, 45, 90, 135, 180, 225, 270, 315, 360]) if (Math.abs(a - t) <= 4) a = t % 360;
     editFx({ angle: a }, 'gradAngle');
+  };
+  const dial = $('gradDial');
+  const fromPtr = (e) => { const r = dial.getBoundingClientRect(); setAngle(Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI, !e.shiftKey); };
+  dial.addEventListener('pointerdown', (e) => { dial.setPointerCapture(e.pointerId); dial.focus(); fromPtr(e); e.preventDefault(); });
+  dial.addEventListener('pointermove', (e) => { if (dial.hasPointerCapture(e.pointerId)) fromPtr(e); });
+  dial.addEventListener('keydown', (e) => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return;
+    e.preventDefault(); setAngle((S.cfg.fx?.angle ?? 0) + d * (e.shiftKey ? 15 : 1));
   });
+  $('gradAngle').addEventListener('input', (e) => { if (e.target.value !== '') setAngle(Number(e.target.value)); });
+  $('gradSwap').onclick = () => {
+    const g = S.cfg.g, fx = S.cfg.fx;
+    editGlobal({ hue: fx.hue2, sat: fx.sat2 }, 'gradSwap'); editFx({ hue2: g.hue, sat2: g.sat }, 'gradSwap');
+  };
 
   document.querySelectorAll('#starModes .chip').forEach((btn) => {
     btn.onclick = () => editFx({ star_mode: Number(btn.dataset.starmode) });

@@ -185,21 +185,23 @@
             </div></div>
 
             <div class="collapse" id="gGradientWrap"><div class="collapse-in">
-              <div id="gradPreview" class="fx-preview-bar grad-bar"></div>
-              <div class="grad-stops-row">
-                <button id="gradStop1" type="button" class="grad-stop active" data-stop="1">
-                  <i class="color-dot" id="gradDot1"></i><span>Start</span><small id="gradStartTxt"></small>
-                </button>
-                <button id="gradStop2" type="button" class="grad-stop" data-stop="2">
-                  <i class="color-dot" id="gradDot2"></i><span>End</span><small id="gradEndTxt"></small>
-                </button>
+              <div class="gbar-wrap">
+                <div id="gradPreview" class="gbar"></div>
+                <button id="gradStop1" type="button" class="gstop active" data-stop="1" aria-label="Edit start colour"><i class="color-dot" id="gradDot1"></i></button>
+                <button id="gradStop2" type="button" class="gstop right" data-stop="2" aria-label="Edit end colour"><i class="color-dot" id="gradDot2"></i></button>
+              </div>
+              <div class="gstop-labels">
+                <button type="button" class="glabel active" data-stop="1">Start <small id="gradStartTxt"></small></button>
+                <button type="button" class="glabel" data-stop="2">End <small id="gradEndTxt"></small></button>
+              </div>
+              <div class="gmid">
+                <div id="gradDial" class="gdial" tabindex="0" role="slider" aria-label="Gradient direction" aria-valuemin="0" aria-valuemax="359"><i id="gradKnob" class="gknob"></i></div>
+                <div class="gside">
+                  <label class="gangle"><span>Direction</span><span class="gnum"><input id="gradAngle" type="number" min="0" max="359" step="1" inputmode="numeric" aria-label="Direction in degrees"><b>°</b></span></label>
+                  <button id="gradSwap" type="button" class="btn sm">⇄ Swap colours</button>
+                </div>
               </div>
               <div class="grad-presets" id="gradPresets" role="group" aria-label="Gradient presets"></div>
-              <div class="sliderrow mt-sm">
-                <span class="rl">Angle</span>
-                <input id="gradAngle" type="range" min="0" max="359" step="1" class="pk-range angle" aria-label="Direction angle">
-                <output id="gradAngleO" class="num">0°</output>
-              </div>
             </div></div>
 
             <div class="collapse" id="gColorWrap"><div class="collapse-in">
