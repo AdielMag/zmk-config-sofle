@@ -490,8 +490,8 @@ function renderGradient() {
 
   $('gradDot1').style.background = hex1;
   $('gradDot2').style.background = hex2;
-  $('gradStartTxt').textContent = `Start: ${hex1} (${g.hue}°)`;
-  $('gradEndTxt').textContent = `End: ${hex2} (${fx.hue2}°)`;
+  $('gradStartTxt').textContent = hex1;
+  $('gradEndTxt').textContent = hex2;
   $('gradPreview').style.background = `linear-gradient(${fx.angle}deg, ${hex1}, ${hex2})`;
 
   $('gradAngle').value = fx.angle;
@@ -499,11 +499,6 @@ function renderGradient() {
 
   $('gradStop1').classList.toggle('active', S.activeStop === 1);
   $('gradStop2').classList.toggle('active', S.activeStop === 2);
-
-  document.querySelectorAll('.angle-chip').forEach((btn) => {
-    const a = Number(btn.dataset.angle);
-    btn.setAttribute('aria-checked', a === fx.angle);
-  });
 
   const box = $('gradPresets');
   box.querySelectorAll('.grad-chip').forEach((btn) => {
@@ -525,10 +520,9 @@ function renderStarlight() {
     'Every star twinkles in a random vibrant rainbow hue.',
     'Stars twinkle in random hues along your chosen gradient.'
   ];
-  $('starModeHint').textContent = hints[mode] || hints[0];
   const d = fx.star_density || 5;
   $('starDensity').value = d;
-  $('starDensityO').textContent = `${d} / 10 (${d <= 3 ? 'Few' : d >= 8 ? 'A lot' : 'Normal'})`;
+  $('starDensityO').textContent = String(d);
 }
 
 function renderGlobal() {
@@ -559,17 +553,16 @@ function renderGlobal() {
   setOpen($('gStarlightWrap'), isStarlight);
 
   if (showGradient) {
-    $('gradTitle').textContent = g.effect === 4 ? 'Wave gradient & direction' : 'Gradient & direction';
     renderGradient();
     if (S.activeStop === 2) {
-      $('gColorTitle').textContent = 'Colour 2 (End stop colour)';
+      $('gColorTitle').parentElement.hidden = true;
       pickers.g.set(S.cfg.fx?.hue2 ?? 180, S.cfg.fx?.sat2 ?? 100, g.val);
     } else {
-      $('gColorTitle').textContent = 'Colour 1 (Start stop colour)';
+      $('gColorTitle').parentElement.hidden = true;
       pickers.g.set(g.hue, g.sat, g.val);
     }
   } else if (isColor) {
-    $('gColorTitle').textContent = isStarlight ? 'Star colour' : 'Effect colour';
+    $('gColorTitle').parentElement.hidden = true;
     pickers.g.set(g.hue, g.sat, g.val);
   }
 
@@ -658,7 +651,7 @@ function initUi() {
 
   pickers.k = createPicker({ max: 40, onInput: (c) => editKeys({ hue: c.h, sat: c.s, val: c.v }, 'kc' + S.layer) });
   pickers.g = createPicker({
-    max: 40,
+    max: 40, compact: true,
     showVal: false,
     getVal: () => S.cfg.g.val,
     onInput: (c) => {
@@ -671,7 +664,7 @@ function initUi() {
       }
     }
   });
-  pickers.hl = createPicker({ max: 40, onInput: (c) => editGlobalHighlight({ hue: c.h, sat: c.s, val: c.v }, 'ghl') });
+  pickers.hl = createPicker({ max: 40, compact: true, onInput: (c) => editGlobalHighlight({ hue: c.h, sat: c.s, val: c.v }, 'ghl') });
   $('keyPicker').append(pickers.k.el); $('gPicker').append(pickers.g.el); $('gHlPicker').append(pickers.hl.el);
 
   // Master brightness & effect sliders
@@ -695,7 +688,7 @@ function initUi() {
   });
   $('starDensity').addEventListener('input', (e) => {
     const d = Number(e.target.value);
-    $('starDensityO').textContent = `${d} / 10`;
+    $('starDensityO').textContent = String(d);
     editFx({ star_density: d }, 'starDensity');
   });
 
@@ -711,13 +704,13 @@ function initUi() {
     const grad = `linear-gradient(90deg, rgb(${c1.join(',')}), rgb(${c2.join(',')}))`;
     const b = h('button', {
       type: 'button',
-      class: 'grad-chip',
+      class: 'grad-chip', title: p.name, 'aria-label': p.name,
       dataset: { h1: p.h1, s1: p.s1, h2: p.h2, s2: p.s2 },
       onclick: () => {
         editGlobal({ hue: p.h1, sat: p.s1 }, 'gradPreset');
         editFx({ hue2: p.h2, sat2: p.s2 }, 'gradPreset');
       }
-    }, h('span', { class: 'grad-swatch', style: `--grad:${grad}` }), p.name);
+    }, h('span', { class: 'grad-swatch', style: `--grad:${grad}` }));
     gp.appendChild(b);
   });
 

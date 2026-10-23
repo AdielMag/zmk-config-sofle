@@ -310,3 +310,29 @@ main, .empty { max-width: 1400px; margin: 0 auto; padding: var(--s5); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- decluttered effect options ---------- */
+.fxopts { display: grid; gap: var(--s4); margin-top: var(--s3); padding: var(--s4); background: rgba(0, 0, 0, .18); border: 1px solid var(--line); border-radius: var(--r-md); }
+.fxopts:not(:has(.collapse[data-open="true"])) { display: none; }
+.fxopts .collapse-in { padding: 0; margin: 0; }
+.sliderrow .rl { width: 64px; flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
+.seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.grad-stops-row { margin-top: var(--s3); }
+.grad-stop { flex-direction: row; min-height: 36px; padding: 0 10px; }
+.grad-stop small { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--text-3); font-family: ui-monospace, Consolas, monospace; }
+.grad-stop > span { font-size: var(--fs-sm); }
+.grad-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--s3); }
+.grad-chip { padding: 0; border: 0; background: none; border-radius: 99px; }
+.grad-chip:hover { background: none; transform: scale(1.1); }
+.grad-chip .grad-swatch { display: block; width: 38px; height: 20px; border-radius: 99px; border: 2px solid var(--surface); box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
+.grad-chip[aria-pressed="true"] { background: none; box-shadow: none; }
+.grad-chip[aria-pressed="true"] .grad-swatch { box-shadow: 0 0 0 2px var(--accent); }
+.mt-sm { margin-top: var(--s3); }
+.picker.compact { gap: var(--s3); }
+.picker.compact .pk-row { grid-template-columns: 64px 1fr auto; }
+.picker.compact .pk-fields { grid-template-columns: 38px minmax(0, 1fr); }
+.picker.compact .pk-fields .pk-f:not(.pk-f-hex) { display: none; }
+.picker.compact .pk-f > span { display: none; }
+.picker.compact .pk-cap { display: none; }
+.picker.compact .pk-pre:nth-last-child(1) { display: none; }
+.picker.compact .pk-swatches { gap: 8px; }

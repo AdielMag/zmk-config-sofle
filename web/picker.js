@@ -65,7 +65,7 @@ export function createPicker(opts) {
   const vField = h('label', { class: 'pk-f' }, h('span', null, 'V'), nV);
   if (!showVal) vField.hidden = true;
 
-  const el = h('div', { class: 'picker' },
+  const el = h('div', { class: 'picker' + (opts.compact ? ' compact' : '') },
     sv,
     h('div', { class: 'pk-hue-row', dataset: { hue: 1 } }, row('Hue', hueR)),
     h('div', { class: 'pk-sat-row', dataset: showVal ? { nohue: 1 } : {} }, row('Saturation', satR)),
