@@ -3,7 +3,7 @@
 export const MAGIC = 0x52;
 export const REPORT_SIZE = 32;
 export const HDR = 4;
-export const CHUNK_MAX = 24;
+export const CHUNK_MAX = 16; // replies lose payload bytes past ~17 on real hardware (see debugging notes)
 export const USAGE_PAGE = 0xff60;
 export const USAGE = 0x61;
 
@@ -300,7 +300,13 @@ export class Device {
       onProgress?.(++i / plan.length);
     }
     const err = checkConfigImage(buf);
-    if (err) throw new ProtoError('Config read failed: ' + err, 'crc');
+    if (err) {
+      const hex = Array.from(buf, (x) => x.toString(16).padStart(2, '0')).join('');
+      const alt = [[0, total], [2, total], [4, total - 1], [4, total]].map(([a, e]) => `${a}-${e}:0x${crc16(buf, a, e).toString(16)}`).join(' ');
+      console.error('rgbpk config image', err, alt, hex);
+      globalThis.rgbpkBadImage = buf;
+      throw new ProtoError('Config read failed: ' + err + ' (image dumped to console)', 'crc');
+    }
     return buf;
   }
   /** Upload bytes [offset, offset+len) of an image via SET_CHUNK. Does not apply. */

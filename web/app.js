@@ -1,33 +1,88 @@
 import * as P from './proto.js';
 import { LABELS, LAYER_NAMES } from './labels.js';
 import { POS2LED, LED_X, LED_Y, NO_LED, MIRROR } from './layout.js';
+import { $, h, icon, mountHelp, toast, confirmDialog, isPopOpen, clamp } from './ui.js';
+import { createPicker, ledCss } from './picker.js';
 
-const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+const DEMO = params.has('demo');
 
-const MODE_HELP = [
-  'TRANS: fall through to the layer below.',
-  'OFF: LED black.',
-  'SOLID: fixed color.',
-  'EFFECT: keep the running effect color.',
-  'NO_REACT: color if value > 0 (else effect), no keypress effects on this key.',
+// ---------- domain tables (effect capabilities verified against src/effects.c) ----------
+const EFFECT_META = [
+  { hue: true, speed: false, d: 'One steady colour on every key.' },
+  { hue: true, speed: true, d: 'The colour slowly fades in and out.' },
+  { hue: false, speed: true, d: 'The whole board cycles through every hue together.' },
+  { hue: false, speed: true, d: 'A rainbow that rotates around the board.' },
+  { hue: true, speed: true, d: 'A bright band sweeps from left to right.' },
+  { hue: false, speed: true, d: 'Rainbow rings spread outward from the centre.' },
+  { hue: true, speed: false, d: 'A still gradient that shifts hue from left to right.' },
+  { hue: true, speed: true, d: 'Keys twinkle on and off at random in your colour.' },
+];
+const REACT_DESC = [
+  'Nothing happens when you type.',
+  'The pressed key lights up, then fades out in about half a second.',
+  'A wave spreads outward from each pressed key.',
+  'The key stays lit while held, then fades.',
+  'Each press lights the key in the next colour of a rotating palette.',
+];
+const MODE_UI = [ // protocol mode id -> text; shown in this order
+  { m: 0, n: 'Transparent', d: 'Lets the layer below decide, usually the effect.' },
+  { m: 2, n: 'Solid colour', d: 'A fixed colour of your choice.' },
+  { m: 3, n: 'Follow effect', d: 'Shows the running effect. Keypress effects still apply.' },
+  { m: 1, n: 'Off', d: 'The LED stays dark.' },
+  { m: 4, n: 'Static', d: 'Ignores keypress effects. Uses your colour, or the effect if none.' },
 ];
 
 const S = {
-  dev: null, info: null, cfg: null, layer: 0, sel: null,
-  mask: 1, top: 0, dirty: false, pollFails: 0,
-  pendKeys: new Map(), pendGlobal: null, timers: {},
+  dev: null, info: null, cfg: P.defaultConfig(), savedSnap: '', layer: 0, sel: new Set(), primary: null,
+  mask: 1, top: 0, dirty: false, pollFails: 0, ready: false,
+  pendKeys: new Map(), pendGlobal: null, pendLayer: false, pendFull: false, timers: {},
 };
+const brtMax = () => S.info?.brtMax || 40;
+const keyOf = (pos) => S.cfg.keys[S.layer][pos];
 
-// ---------- messages ----------
-function msg(text, kind = 'err', retry) {
-  const m = $('msg'); m.hidden = false; m.className = 'msg ' + kind; $('msgText').textContent = text;
-  const r = $('msgRetry'); r.hidden = !retry; r.onclick = () => { hideMsg(); retry?.(); };
+// ---------- progress / status / dirty ----------
+function progress(f) {
+  const p = $('progress'); p.hidden = f == null || f >= 1; p.firstElementChild.style.width = (f ?? 0) * 100 + '%';
+  p.setAttribute('aria-valuenow', Math.round((f ?? 0) * 100));
 }
-const hideMsg = () => { $('msg').hidden = true; };
-$('msgClose').onclick = hideMsg;
-function progress(f) { const p = $('progress'); p.hidden = f == null || f >= 1; p.firstElementChild.style.width = (f ?? 0) * 100 + '%'; }
-function setDirty(v) { S.dirty = v; $('dirty').hidden = !v; }
+function setStatus(state, text) { $('conn').dataset.state = state; $('connText').textContent = text; }
+function snap() { return JSON.stringify([S.cfg.g, S.cfg.layers, S.cfg.keys]); }
+function touched() {
+  S.dirty = snap() !== S.savedSnap;
+  $('dirty').hidden = !S.dirty; $('btnSave').disabled = !S.dirty || !S.dev;
+  $('btnUndo').disabled = !H.undo.length; $('btnRedo').disabled = !H.redo.length;
+}
+function showView(app) {
+  $('empty').hidden = app; $('main').hidden = !app;
+  $('btnSave').hidden = !app; $('btnUndo').hidden = !app; $('btnRedo').hidden = !app; $('btnIntro').hidden = !app; $('btnConnect').hidden = !app || DEMO;
+  $('dirty').hidden = !app || !S.dirty;
+}
+
+// ---------- undo / redo ----------
+const H = { undo: [], redo: [], group: null, t: 0 };
+function beginEdit(group) {
+  const now = performance.now();
+  if (group && group === H.group && now - H.t < 900) { H.t = now; return; }
+  H.undo.push(snap()); if (H.undo.length > 100) H.undo.shift();
+  H.redo.length = 0; H.group = group; H.t = now;
+}
+function restoreSnap(str) {
+  const [g, layers, keys] = JSON.parse(str); const old = S.cfg;
+  const gf = {}; for (const k in g) if (g[k] !== old.g[k]) gf[k] = g[k];
+  let nKeys = 0; const changed = [];
+  for (let l = 0; l < P.NUM_LAYERS; l++) for (let p = 0; p < P.NUM_POS; p++)
+    if (JSON.stringify(old.keys[l][p]) !== JSON.stringify(keys[l][p])) { nKeys++; changed.push([l, p]); }
+  const layersChanged = JSON.stringify(old.layers) !== JSON.stringify(layers);
+  S.cfg = { ...old, g, layers, keys };
+  if (Object.keys(gf).length) queueGlobal(gf);
+  if (nKeys > 12) queueFull(); else changed.forEach(([l, p]) => queueKey(l, p));
+  if (layersChanged && nKeys <= 12) queueLayer();
+  H.group = null;
+  renderAll();
+}
+function undo() { if (!H.undo.length || !S.ready) return; H.redo.push(snap()); restoreSnap(H.undo.pop()); touched(); }
+function redo() { if (!H.redo.length || !S.ready) return; H.undo.push(snap()); restoreSnap(H.redo.pop()); touched(); }
 
 // ---------- serialized task queue (keeps multi-step ops atomic) ----------
 let tasks = Promise.resolve(); let taskCount = 0;
@@ -40,8 +95,8 @@ function enqueue(fn) {
 }
 async function guarded(fn, retry) {
   try { return await fn(); } catch (e) {
-    msg(e.message || String(e), 'err', retry); progress(null);
-    if (e.code === 'send') onDisconnected();
+    toast(e.message || String(e), { kind: 'err', retry }); progress(null);
+    if (e.code === 'send') onDisconnected(true);
     return undefined;
   }
 }
@@ -49,26 +104,33 @@ async function guarded(fn, retry) {
 // ---------- connection ----------
 async function useDevice(hid) {
   if (S.dev) await S.dev.close();
-  const dev = new P.Device(hid);
-  await dev.open();
-  S.dev = dev;
-  $('conn').textContent = 'Connected: ' + (hid.productName || 'keyboard'); $('conn').className = 'pill on';
-  $('btnConnect').textContent = 'Reconnect';
-  await loadAll();
+  setStatus('busy', 'Connecting…'); showView(true); setLoading(true);
+  const dev = new P.Device(hid, DEMO ? { timeout: 300 } : undefined);
+  try {
+    await dev.open(); S.dev = dev;
+    await loadAll();
+    setStatus('on', (DEMO ? 'Demo keyboard' : 'Connected') + (hid.productName && !DEMO ? ' · ' + hid.productName : ''));
+  } catch (e) {
+    if (!S.ready) { showView(false); setLoading(false); setStatus('err', 'Connection failed'); S.dev = null; }
+    throw e;
+  }
 }
 async function loadAll() {
-  hideMsg();
+  S.lost?.dismiss?.(); S.lost = null;
   const info = await S.dev.info();
   if (info.proto !== 1 || info.cfgVersion !== P.CFG_VERSION || info.cfgSize !== P.CFG_SIZE || info.layers !== 4 || info.positions !== 60)
     throw new P.ProtoError(`Firmware protocol mismatch (proto ${info.proto}, cfg v${info.cfgVersion}, ${info.cfgSize} B). This page supports proto 1 / cfg v2 / ${P.CFG_SIZE} B.`, 'version');
   S.info = info;
-  $('fw').textContent = `proto v${info.proto} · cfg v${info.cfgVersion} (${info.cfgSize} B) · ${info.layers} layers · ${info.positions} keys · ${info.leds} LEDs · max brightness ${info.brtMax}`;
-  $('gVal').max = info.brtMax;
+  renderFw(); pickers.g.setMax(info.brtMax); pickers.k.setMax(info.brtMax); pickers.l.setMax(info.brtMax);
   const img = await S.dev.readConfig(progress, info); progress(null);
-  S.cfg = P.unpackConfig(img);
-  setDirty(false);
-  $('main').classList.remove('disabled');
-  renderAll(); startPoll();
+  S.cfg = P.unpackConfig(img); S.savedSnap = snap();
+  H.undo = []; H.redo = []; H.group = null; S.ready = true;
+  setLoading(false); renderAll(); startPoll();
+  if (!localStorage.getItem('rgbpk.intro')) $('intro').hidden = false;
+}
+function setLoading(v) {
+  $('main').classList.toggle('is-loading', v); $('boardwrap').classList.toggle('loading', v);
+  $('main').setAttribute('aria-busy', v);
 }
 async function connect() {
   if (!P.hidSupported()) return;
@@ -78,14 +140,13 @@ async function connect() {
     await guarded(() => useDevice(hid), connect);
   } catch (e) {
     if (e.name === 'NotFoundError' || /No device selected/i.test(e.message)) return;
-    msg('Could not select a device: ' + e.message, 'err');
+    toast('Could not select a device: ' + e.message, { kind: 'err' });
   }
 }
-function onDisconnected() {
-  stopPoll();
-  S.dev = null;
-  $('conn').textContent = 'Disconnected'; $('conn').className = 'pill off';
-  $('btnConnect').textContent = 'Connect'; $('main').classList.add('disabled');
+function onDisconnected(silent) {
+  stopPoll(); S.dev = null; S.ready = false; S.dirty = false;
+  setStatus('off', 'Not connected'); showView(false); setLoading(false);
+  if (!silent) toast('Keyboard disconnected.', { kind: 'err', retry: connect });
 }
 async function autoReconnect() {
   try {
@@ -94,7 +155,7 @@ async function autoReconnect() {
   } catch { /* ignore */ }
 }
 
-// ---------- polling ----------
+// ---------- polling the live layer state ----------
 function startPoll() { stopPoll(); S.pollTimer = setInterval(poll, 250); }
 function stopPoll() { clearInterval(S.pollTimer); S.pollTimer = null; }
 async function poll() {
@@ -104,16 +165,13 @@ async function poll() {
     const st = await S.dev.state(); S.pollFails = 0;
     if (st.mask !== S.mask || st.top !== S.top) { S.mask = st.mask; S.top = st.top; renderTabs(); }
   } catch (e) {
-    if (++S.pollFails === 4) msg('Lost contact with the keyboard (' + e.message + ')', 'err', () => loadAll().catch((x) => msg(x.message)));
+    if (++S.pollFails === 4) S.lost = toast('Lost contact with the keyboard (' + e.message + ')', { kind: 'err', retry: () => guarded(() => enqueue(() => loadAll())) });
   } finally { S.polling = false; }
 }
 
 // ---------- live sending ----------
 function throttle(name, ms, fn) { clearTimeout(S.timers[name]); S.timers[name] = setTimeout(fn, ms); }
-function queueKey(l, p) {
-  S.pendKeys.set(l * 100 + p, [l, p]); setDirty(true);
-  throttle('key', 50, flushKeys);
-}
+function queueKey(l, p) { S.pendKeys.set(l * 100 + p, [l, p]); throttle('key', 50, flushKeys); }
 function flushKeys() {
   if (!S.dev || !S.pendKeys.size) return Promise.resolve();
   const items = [...S.pendKeys.values()]; S.pendKeys.clear();
@@ -121,238 +179,525 @@ function flushKeys() {
     for (const [l, p] of items) await S.dev.request(P.CMD.SET_KEY, P.encodeSetKey(l, p, S.cfg.keys[l][p]));
   }));
 }
-function queueGlobal(fields) {
-  S.pendGlobal = Object.assign(S.pendGlobal || {}, fields); setDirty(true);
-  throttle('glob', 60, flushGlobal);
-}
+function queueGlobal(fields) { S.pendGlobal = Object.assign(S.pendGlobal || {}, fields); throttle('glob', 60, flushGlobal); }
 function flushGlobal() {
   if (!S.dev || !S.pendGlobal) return Promise.resolve();
   const f = S.pendGlobal; S.pendGlobal = null;
   return enqueue(() => guarded(async () => {
     const r = P.parseGlobalReply((await S.dev.request(P.CMD.SET_GLOBAL, P.encodeSetGlobal(f))).payload);
-    if (f.val !== undefined && r.val !== S.cfg.g.val) { S.cfg.g.val = r.val; renderGlobal(); }
+    if (f.val !== undefined && r.val !== S.cfg.g.val) { S.cfg.g.val = r.val; renderGlobal(); touched(); }
   }));
 }
-function queueLayer() {
-  setDirty(true);
-  throttle('layer', 250, () => {
-    if (!S.dev) return;
-    enqueue(() => guarded(async () => {
-      const img = P.packConfig(S.cfg);
-      await S.dev.writeRange(img, P.OFF_LAYERS, 32);
-      await S.dev.request(P.CMD.PREVIEW, [P.F_FIX_CRC]);
-    }));
-  });
+function queueLayer() { S.pendLayer = true; throttle('layer', 250, flushLayer); }
+function flushLayer() {
+  if (!S.dev || !S.pendLayer) return Promise.resolve();
+  S.pendLayer = false;
+  return enqueue(() => guarded(async () => {
+    const img = P.packConfig(S.cfg);
+    await S.dev.writeRange(img, P.OFF_LAYERS, 32);
+    await S.dev.request(P.CMD.PREVIEW, [P.F_FIX_CRC]);
+  }));
 }
-async function flushAll() { clearTimeout(S.timers.key); clearTimeout(S.timers.glob); await flushKeys(); await flushGlobal(); }
+/** Whole-config upload for bulk edits (many keys). At most one in flight; newer edits re-run it once. */
+function queueFull() { S.pendFull = true; throttle('full', 200, runFull); }
+async function runFull() {
+  if (!S.dev || !S.pendFull) return;
+  if (S.fullRunning) { S.fullAgain = true; return; }
+  S.fullRunning = true;
+  try {
+    do {
+      S.fullAgain = false; S.pendFull = false; S.pendKeys.clear(); S.pendGlobal = null; S.pendLayer = false;
+      await enqueue(() => guarded(async () => {
+        const img = P.packConfig(S.cfg);
+        await S.dev.writeRange(img, 0, img.length, progress); progress(null);
+        await S.dev.request(P.CMD.PREVIEW, [P.F_FIX_CRC]);
+      }));
+    } while (S.fullAgain || S.pendFull);
+  } finally { S.fullRunning = false; }
+}
+async function flushAll() {
+  for (const t of ['key', 'glob', 'layer', 'full']) clearTimeout(S.timers[t]);
+  await runFull(); while (S.fullRunning) await new Promise((r) => setTimeout(r, 30));
+  await flushKeys(); await flushLayer(); await flushGlobal();
+}
 
-// ---------- rendering ----------
-const hsvCss = (h, s, v) => `rgb(${P.hsvToRgb(h, s, v).join(',')})`;
-function keyFill(k) {
-  if (k.mode === 1) return '#0b0c10';
-  if (k.mode === 3) return 'url(#fx)';
-  if (k.mode === 0) return '#1e222b';
-  return hsvCss(k.hue, k.sat, Math.max(k.val, 0));
-}
-function textColor(k) {
-  if (k.mode === 2 || k.mode === 4) { const [r, g, b] = P.hsvToRgb(k.hue, k.sat, k.val); return r * .3 + g * .6 + b * .1 > 130 ? '#000' : '#fff'; }
-  return '#cfd4de';
-}
-
-const SC = 1.4, KS = 42, PAD = 8, HALF_W = Math.round(255 * SC) + KS;
-const TOTAL_W = HALF_W * 2 + 2 * PAD + 40;
+// ---------- keyboard geometry ----------
+const SC = 1.4, KS = 46, PAD = 14, GAP = 36, HALF_W = Math.round(255 * SC) + KS;
+const TOTAL_W = HALF_W * 2 + 2 * PAD + GAP, VB_H = Math.round(203 * SC) + KS + 2 * PAD + 6;
+const ROT = { 10: 4, 19: 12, 20: 22 }; // thumb fan, by LED id
+const LEFT = []; for (let p = 0; p < P.NUM_POS; p++) if (POS2LED[p] !== NO_LED) LEFT.push(p);
+const rowOf = (p) => (p < 36 ? Math.floor(p / 12) : p < 50 ? 3 : 4);
 function keyXY(pos) {
-  if (pos in MIRROR) { const src = MIRROR[pos], led = POS2LED[src]; return [TOTAL_W - PAD - KS - Math.round(LED_X[led] * SC), PAD + Math.round(LED_Y[led] * SC)]; }
-  const led = POS2LED[pos]; return led === NO_LED ? null : [PAD + Math.round(LED_X[led] * SC), PAD + Math.round(LED_Y[led] * SC)];
+  if (pos in MIRROR) { const led = POS2LED[MIRROR[pos]]; return [TOTAL_W - PAD - KS - Math.round(LED_X[led] * SC), PAD + Math.round(LED_Y[led] * SC), -(ROT[led] || 0)]; }
+  const led = POS2LED[pos]; return led === NO_LED ? null : [PAD + Math.round(LED_X[led] * SC), PAD + Math.round(LED_Y[led] * SC), ROT[led] || 0];
 }
+const XY = {}; LEFT.forEach((p) => { XY[p] = keyXY(p); });
+const colInRow = (p) => LEFT.filter((q) => rowOf(q) === rowOf(p)).sort((a, b) => XY[a][0] - XY[b][0]).indexOf(p) + 1;
+
 const NS = 'http://www.w3.org/2000/svg';
-function el(tag, attrs, parent, text) {
+function se(tag, attrs, parent, text) {
   const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]);
   if (text != null) e.textContent = text; parent?.appendChild(e); return e;
 }
-
-function renderBoard() {
+const cells = {};
+function buildBoard() {
   const svg = $('board'); svg.textContent = '';
-  svg.setAttribute('viewBox', `0 0 ${TOTAL_W} ${Math.round(203 * SC) + KS + 2 * PAD}`);
-  const defs = el('defs', {}, svg);
-  const g = el('linearGradient', { id: 'fx', x1: 0, y1: 0, x2: 1, y2: 1 }, defs);
-  ['#ff5f6d', '#ffd166', '#06d6a0', '#4cc9f0', '#b185ff'].forEach((c, i, a) => el('stop', { offset: i / (a.length - 1), 'stop-color': c, 'stop-opacity': .55 }, g));
-  const labels = LABELS[S.layer];
-  for (let pos = 0; pos < P.NUM_POS; pos++) {
-    const xy = keyXY(pos); if (!xy) continue;
-    const label = labels[pos] ?? '';
-    if (pos in MIRROR) {
-      const gr = el('g', { class: 'ghost', transform: `translate(${xy[0]},${xy[1]})` }, svg);
-      el('rect', { width: KS, height: KS, rx: 7 }, gr); el('text', { x: KS / 2, y: KS / 2 }, gr, label);
-      continue;
-    }
-    const k = S.cfg.keys[S.layer][pos];
-    const gr = el('g', { class: 'key' + (k.mode === 0 ? ' trans' : '') + (S.sel === pos ? ' sel' : ''), transform: `translate(${xy[0]},${xy[1]})`, tabindex: 0, role: 'button', 'data-pos': pos,
-      'aria-label': `Position ${pos} ${label || 'none'}, ${P.KEY_MODES[k.mode]}` }, svg);
-    el('rect', { width: KS, height: KS, rx: 7, fill: keyFill(k) }, gr);
-    el('text', { x: KS / 2, y: KS / 2, fill: textColor(k) }, gr, label);
-    gr.addEventListener('click', () => selectKey(pos));
-    gr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectKey(pos); } });
+  const defs = se('defs', {}, svg);
+  const f = se('filter', { id: 'blur', x: '-60%', y: '-60%', width: '220%', height: '220%' }, defs);
+  se('feGaussianBlur', { stdDeviation: 7 }, f);
+  const ghosts = se('g', { class: 'ghosts', 'aria-hidden': 'true' }, svg);
+  const encs = se('g', { 'aria-hidden': 'true' }, svg);
+  const mk = (x, cls) => { const g = se('g', { class: 'enc ' + cls, transform: `translate(${x},${PAD + Math.round(152 * SC)})` }, encs); se('circle', { r: 19 }, g); se('text', {}, g, 'Enc'); };
+  mk(PAD + Math.round(255 * SC) + KS / 2, 'l'); mk(TOTAL_W - PAD - Math.round(255 * SC) - KS / 2, 'r');
+  for (const pos of Object.keys(MIRROR).map(Number)) {
+    const [x, y, r] = keyXY(pos);
+    const g = se('g', { class: 'ghost', transform: `translate(${x},${y}) rotate(${r} ${KS / 2} ${KS / 2})` }, ghosts);
+    se('rect', { class: 'cap', width: KS, height: KS, rx: 9 }, g); se('text', { x: KS / 2, y: KS / 2 }, g, '');
   }
+  const keys = se('g', { class: 'keys' }, svg);
+  for (const pos of LEFT) {
+    const [x, y, r] = XY[pos];
+    const g = se('g', { class: 'key', transform: `translate(${x},${y}) rotate(${r} ${KS / 2} ${KS / 2})`, tabindex: -1, role: 'button', 'data-pos': pos }, keys);
+    const c = {
+      g, title: se('title', {}, g),
+      glow: se('rect', { class: 'glow', x: -2, y: -2, width: KS + 4, height: KS + 4, rx: 12 }, g),
+      cap: se('rect', { class: 'cap', width: KS, height: KS, rx: 9 }, g),
+      tint: se('rect', { class: 'tint', width: KS, height: KS, rx: 9 }, g),
+      rim: se('rect', { class: 'rim', x: .75, y: .75, width: KS - 1.5, height: KS - 1.5, rx: 8.5 }, g),
+      ring: se('rect', { class: 'ring', x: -3, y: -3, width: KS + 6, height: KS + 6, rx: 12 }, g),
+      text: se('text', { x: KS / 2, y: KS / 2 }, g),
+      tri: se('path', { class: 'tri', d: `M${KS / 2 - 6} ${KS / 2 - 4}h12l-6 9z`, hidden: '' }, g),
+    };
+    cells[pos] = c;
+  }
+  svg.addEventListener('click', (e) => { const k = e.target.closest('.key'); if (k) onKeyClick(Number(k.dataset.pos), e); });
+  svg.addEventListener('keydown', onBoardKey);
+  fitViewBox();
 }
-function refreshKeyCell(pos) {
-  const gr = $('board').querySelector(`.key[data-pos="${pos}"]`); if (!gr) return;
-  const k = S.cfg.keys[S.layer][pos];
-  gr.firstChild.setAttribute('fill', keyFill(k)); gr.lastChild.setAttribute('fill', textColor(k));
-  gr.classList.toggle('trans', k.mode === 0);
+function fitViewBox() {
+  const narrow = matchMedia('(max-width: 760px)').matches;
+  $('board').setAttribute('viewBox', narrow ? `0 0 ${HALF_W + 2 * PAD} ${VB_H}` : `0 0 ${TOTAL_W} ${VB_H}`);
+  $('board').classList.toggle('narrow', narrow);
 }
 
+function fxColor(pos) {
+  const g = S.cfg.g, led = POS2LED[pos], x = LED_X[led], y = LED_Y[led];
+  let hue = g.hue;
+  switch (g.effect) {
+    case 6: hue = g.hue + (120 * x) / 255; break;
+    case 2: case 3: hue = (x / 255) * 300; break;
+    case 5: hue = Math.hypot(x - 128, y - 90) * 2; break;
+    default: break;
+  }
+  return { h: Math.round(hue) % 360, s: g.sat, v: g.val };
+}
+/** What this key's LED shows on the selected layer, following TRANS down the stack (approximation, no animation). */
+function resolve(pos) {
+  for (let l = S.layer; l >= 0; l--) {
+    const k = S.cfg.keys[l][pos]; if (k.mode === 0) continue;
+    const inh = l !== S.layer;
+    if (k.mode === 1) return { kind: 'off', inh };
+    if (k.mode === 2 || (k.mode === 4 && k.val > 0)) return { kind: 'color', h: k.hue, s: k.sat, v: k.val, inh };
+    return { kind: 'fx', ...fxColor(pos), inh };
+  }
+  return { kind: 'fx', ...fxColor(pos), inh: true };
+}
+function paintKey(pos) {
+  const c = cells[pos]; if (!c) return;
+  const k = keyOf(pos), r = resolve(pos), label = LABELS[S.layer][pos] ?? '';
+  const max = brtMax(), dark = r.kind === 'off' || (r.kind !== 'off' && r.v === 0);
+  const col = dark ? '#000' : ledCss(r.h, r.s, r.v, max);
+  const st = c.g.style; st.setProperty('--c', col);
+  const dim = k.mode === 0 ? 0.5 : 1;
+  st.setProperty('--ga', dark ? 0 : (r.kind === 'color' ? 0.62 : 0.42) * dim);
+  st.setProperty('--ta', dark ? 0 : (r.kind === 'color' ? 0.3 : 0.2) * dim);
+  st.setProperty('--ra', dark ? 0 : (r.kind === 'color' ? 0.95 : 0.55) * dim);
+  c.g.classList.toggle('trans', k.mode === 0); c.g.classList.toggle('off', r.kind === 'off' || dark);
+  c.g.classList.toggle('sel', S.sel.has(pos));
+  const tri = label === '▽'; c.text.textContent = tri ? '' : label; c.tri.toggleAttribute('hidden', !tri);
+  c.g.setAttribute('aria-pressed', S.sel.has(pos));
+  const modeName = MODE_UI.find((m) => m.m === k.mode).n;
+  const text = `${label || 'Unlabelled'}, position ${pos}, row ${rowOf(pos) + 1} key ${colInRow(pos)}: ${modeName}`;
+  c.g.setAttribute('aria-label', text); c.title.textContent = text;
+}
+function paintBoard() {
+  for (const p of LEFT) paintKey(p);
+  const hasSel = LEFT.find((p) => S.sel.has(p));
+  const tab = S.primary != null && cells[S.primary] ? S.primary : (hasSel ?? LEFT[0]);
+  for (const p of LEFT) cells[p].g.tabIndex = p === tab ? 0 : -1;
+  $('board').parentElement.classList.toggle('board-off', !S.cfg.g.on); $('offBadge').hidden = !!S.cfg.g.on;
+  $('board').parentElement.classList.toggle('board-off', !S.cfg.g.on);
+}
+
+// ---------- selection ----------
+function setSel(set, primary) {
+  S.sel = set; S.primary = primary ?? (set.size ? [...set].pop() : null);
+  for (const p of LEFT) { cells[p].g.classList.toggle('sel', set.has(p)); cells[p].g.setAttribute('aria-pressed', set.has(p)); }
+  const tab = S.primary ?? LEFT[0]; for (const p of LEFT) cells[p].g.tabIndex = p === tab ? 0 : -1;
+  renderKey(); updateSelInfo();
+}
+function updateSelInfo() {
+  const n = S.sel.size;
+  $('selInfo').textContent = n ? `${n} key${n > 1 ? 's' : ''} selected` : 'Click a key to edit it';
+  $('selRow').disabled = S.primary == null; $('selNone').disabled = !n;
+}
+function rangeSel(a, b) {
+  const [ax, ay] = XY[a], [bx, by] = XY[b], m = KS * 0.6;
+  const x0 = Math.min(ax, bx) - m, x1 = Math.max(ax, bx) + m, y0 = Math.min(ay, by) - m, y1 = Math.max(ay, by) + m;
+  return LEFT.filter((p) => XY[p][0] >= x0 && XY[p][0] <= x1 && XY[p][1] >= y0 && XY[p][1] <= y1);
+}
+function onKeyClick(pos, e) {
+  const add = e.ctrlKey || e.metaKey;
+  if (e.shiftKey && S.primary != null) { const s = add ? new Set(S.sel) : new Set(); rangeSel(S.primary, pos).forEach((p) => s.add(p)); setSel(s, pos); }
+  else if (add) { const s = new Set(S.sel); if (s.has(pos)) s.delete(pos); else s.add(pos); setSel(s, s.has(pos) ? pos : [...s].pop() ?? null); }
+  else setSel(new Set([pos]), pos);
+  cells[pos].g.focus({ preventScroll: true });
+}
+function neighbor(pos, key) {
+  const [cx, cy] = XY[pos]; let best = null, bs = Infinity;
+  for (const p of LEFT) {
+    if (p === pos) continue; const dx = XY[p][0] - cx, dy = XY[p][1] - cy;
+    const [along, across] = key === 'ArrowRight' ? [dx, dy] : key === 'ArrowLeft' ? [-dx, dy] : key === 'ArrowDown' ? [dy, dx] : [-dy, dx];
+    if (along < 8 || Math.abs(across) > along * 1.2 + 14) continue;
+    const s = along + 2.2 * Math.abs(across); if (s < bs) { bs = s; best = p; }
+  }
+  return best;
+}
+function onBoardKey(e) {
+  const k = e.target.closest?.('.key'); if (!k) return; const pos = Number(k.dataset.pos);
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onKeyClick(pos, e); }
+  else if (e.key.startsWith('Arrow')) {
+    e.preventDefault(); const n = neighbor(pos, e.key); if (n == null) return;
+    if (e.shiftKey) setSel(new Set([...S.sel, pos, n]), n); else setSel(new Set([n]), n);
+    cells[n].g.focus();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSel(new Set(LEFT), pos); }
+}
+
+// ---------- widgets: radios, collapse ----------
+function radios(box, items, onPick, cls) {
+  box.textContent = '';
+  for (const it of items) {
+    const b = h('button', { type: 'button', role: 'radio', class: cls, 'aria-checked': 'false', tabindex: -1, title: it.title, dataset: { v: it.v } },
+      cls === 'radio' ? [h('i', { class: 'rb' }), h('b', null, it.label), h('span', { class: 'd' }, it.desc)] : it.label);
+    b.addEventListener('click', () => onPick(it.v)); box.appendChild(b);
+  }
+  box.addEventListener('keydown', (e) => {
+    if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key)) return; e.preventDefault();
+    const bs = [...box.querySelectorAll('[role=radio]')], i = bs.indexOf(document.activeElement); if (i < 0) return;
+    const n = bs[(i + (/Right|Down/.test(e.key) ? 1 : bs.length - 1)) % bs.length]; n.focus(); n.click();
+  });
+}
+function setRadios(box, v) {
+  let any = false;
+  box.querySelectorAll('[role=radio]').forEach((b) => { const on = v != null && b.dataset.v === String(v); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; any = any || on; });
+  if (!any) box.querySelector('[role=radio]').tabIndex = 0;
+}
+function setOpen(wrap, open) { wrap.dataset.open = !!open; wrap.inert = !open; wrap.setAttribute('aria-hidden', !open); }
+const setSwitch = (b, on) => b.setAttribute('aria-checked', !!on);
+
+// ---------- rendering ----------
+function renderFw() {
+  const i = S.info, fw = $('fw'); fw.textContent = '';
+  const rows = [['Protocol', `v${i.proto}`], ['Config', `v${i.cfgVersion}, ${i.cfgSize} bytes`], ['Layout', `${i.layers} layers, ${i.positions} keys, ${i.leds} LEDs`], ['Brightness cap', `${i.brtMax} of 100`], ['Link', DEMO ? 'Simulated' : 'WebHID']];
+  rows.forEach(([a, b]) => fw.append(h('dt', null, a), h('dd', null, b)));
+}
 function renderTabs() {
   const t = $('tabs');
   if (!t.children.length) {
     LAYER_NAMES.forEach((n, i) => {
-      const b = document.createElement('button'); b.className = 'tab'; b.setAttribute('role', 'tab');
-      b.innerHTML = `<span></span><i class="dot"></i>`; b.firstChild.textContent = n;
-      b.onclick = () => { S.layer = i; renderAll(); }; t.appendChild(b);
+      const b = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tab' + i, tabindex: -1, onclick: () => selectLayer(i) }, h('span', null, n), h('i', { class: 'live' }));
+      t.appendChild(b);
+    });
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
+      const i = (S.layer + (e.key === 'ArrowRight' ? 1 : 3)) % 4; selectLayer(i); $('tab' + i).focus();
     });
   }
   [...t.children].forEach((b, i) => {
-    b.setAttribute('aria-selected', i === S.layer);
-    b.classList.toggle('live', !!(S.mask & (1 << i)));
-    b.classList.toggle('top', i === S.top);
-    b.title = i === S.top ? 'Active layer on the keyboard' : (S.mask & (1 << i)) ? 'Active (lower)' : '';
+    const live = !!(S.mask & (1 << i)), top = i === S.top;
+    b.setAttribute('aria-selected', i === S.layer); b.tabIndex = i === S.layer ? 0 : -1;
+    b.classList.toggle('below', live && !top); b.classList.toggle('ontop', top);
+    const note = top ? 'active on the keyboard now' : live ? 'active, covered by a higher layer' : '';
+    b.title = note ? `${LAYER_NAMES[i]}: ${note}` : LAYER_NAMES[i];
+    b.setAttribute('aria-label', note ? `${LAYER_NAMES[i]}, ${note}` : LAYER_NAMES[i]);
   });
 }
-
-function selectKey(pos) { S.sel = pos; renderBoard(); renderKey(); }
+function selectLayer(i) { S.layer = i; renderTabs(); paintBoard(); renderKey(); renderLayer(); }
 
 function renderKey() {
-  const pos = S.sel;
-  $('keyPanel').style.opacity = pos == null ? .5 : 1;
-  ['kHue', 'kSat', 'kVal'].forEach((id) => $(id).disabled = pos == null);
-  $('modes').querySelectorAll('button').forEach((b) => b.disabled = pos == null);
-  if (pos == null) { $('keyName').textContent = '(click a key)'; $('modeHelp').textContent = ''; return; }
-  const k = S.cfg.keys[S.layer][pos];
-  $('keyName').textContent = `#${pos} ${LABELS[S.layer][pos] || ''}`;
-  $('modes').querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', i === k.mode));
-  $('modeHelp').textContent = MODE_HELP[k.mode];
-  $('colorBox').style.opacity = k.mode === 2 || k.mode === 4 ? 1 : .5;
-  setSlider('kHue', k.hue, k.hue); setSlider('kSat', k.sat, k.sat); setSlider('kVal', k.val, k.val);
-  paintHsv('k', k.hue, k.sat, k.val);
-  $('kValNote').textContent = S.info ? `rendered value is clamped to ${S.info.brtMax}/100` : '';
+  const sel = [...S.sel], has = sel.length > 0;
+  $('keyEmpty').hidden = has; $('keyBody').hidden = !has;
+  if (!has) { $('keyName').textContent = ''; return; }
+  const ks = sel.map((p) => keyOf(p)); const common = ks.every((k) => k.mode === ks[0].mode) ? ks[0].mode : null;
+  const pk = keyOf(S.primary ?? sel[0]);
+  $('keyName').textContent = sel.length === 1 ? `${LABELS[S.layer][sel[0]] || 'Key'} · #${sel[0]}` : `${sel.length} keys${common == null ? ' · mixed modes' : ''}`;
+  setRadios($('modes'), common);
+  const colorable = common === 2 || common === 4;
+  setOpen($('keyColorWrap'), colorable);
+  $('keyCustomRow').hidden = common !== 4; setSwitch($('keyCustom'), pk.val > 0);
+  setOpen($('keyPickerWrap'), common === 2 || (common === 4 && pk.val > 0));
+  pickers.k.set(pk.hue, pk.sat, pk.val);
 }
+function effReact(l = S.cfg.layers[S.layer]) { return l.react === P.LAYER_REACT_INHERIT || l.react > 4 ? S.cfg.g.react : l.react; }
 function renderLayer() {
-  const l = S.cfg.layers[S.layer];
+  const l = S.cfg.layers[S.layer], eff = effReact(l);
   $('layerName').textContent = LAYER_NAMES[S.layer];
-  $('lReact').value = String(l.react === P.LAYER_REACT_INHERIT ? 255 : l.react);
-  setSlider('lHue', l.hue); setSlider('lSat', l.sat); setSlider('lVal', l.val);
-  paintHsv('l', l.hue, l.sat, l.val);
+  setRadios($('lReact'), l.react > 4 ? 255 : l.react);
+  $('lReactHint').textContent = l.react > 4 ? `Follows the Lighting setting (${P.REACTS[S.cfg.g.react]}). ${REACT_DESC[S.cfg.g.react]}` : REACT_DESC[l.react];
+  const hlOk = eff !== 0 && eff !== 4;
+  setOpen($('hlWrap'), hlOk); setSwitch($('hlSwitch'), l.val > 0);
+  setOpen($('hlPickerWrap'), hlOk && l.val > 0);
+  $('hlHint').textContent = l.val > 0 ? 'Pressed keys flash this colour.' : 'Automatic: a soft white tinted opposite to the base colour.';
+  const why = eff === 0 ? 'Keypress effects are off on this layer, so there is no highlight to colour.' : eff === 4 ? 'The Color effect picks its own hues, so no highlight colour is used.' : '';
+  $('hlReason').hidden = !why; $('hlReason').textContent = why;
+  pickers.l.set(l.hue, l.sat, l.val);
+  const src = $('copySrc'), keep = src.value;
+  src.textContent = ''; LAYER_NAMES.forEach((n, i) => { if (i !== S.layer) src.add(new Option(n, i)); });
+  if (keep && keep !== String(S.layer)) src.value = keep;
 }
+const GRADIENT_PRESETS = [
+  { name: 'Sunset', hue: 330, sat: 100 },
+  { name: 'Ocean', hue: 180, sat: 100 },
+  { name: 'Cyberpunk', hue: 280, sat: 100 },
+  { name: 'Fire', hue: 0, sat: 100 },
+  { name: 'Aurora', hue: 120, sat: 100 },
+  { name: 'Forest', hue: 60, sat: 95 },
+  { name: 'Vaporwave', hue: 300, sat: 90 },
+];
+
+function renderGradient(hue, sat) {
+  const c1 = P.hsvToRgb(hue, sat, 100);
+  const c2 = P.hsvToRgb((hue + 120) % 360, sat, 100);
+  const css1 = `rgb(${c1.join(',')})`;
+  const css2 = `rgb(${c2.join(',')})`;
+  $('gradPreview').style.background = `linear-gradient(to right, ${css1}, ${css2})`;
+  const toHex = ([r, g, b]) => '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  $('gradStartTxt').textContent = `Left: ${toHex(c1)}`;
+  $('gradEndTxt').textContent = `Right: ${toHex(c2)}`;
+  $('gradHue').value = hue;
+  $('gradHueO').textContent = hue + '°';
+  $('gradSat').value = sat;
+  $('gradSatO').textContent = sat + '%';
+
+  const box = $('gradPresets');
+  box.querySelectorAll('.grad-chip').forEach((btn) => {
+    const ph = Number(btn.dataset.hue);
+    const match = Math.abs(ph - hue) <= 3 && Math.abs(Number(btn.dataset.sat) - sat) <= 5;
+    btn.setAttribute('aria-pressed', match);
+  });
+}
+
 function renderGlobal() {
-  const g = S.cfg.g;
-  $('gOn').checked = !!g.on; $('gEffect').value = g.effect; $('gReact').value = g.react;
-  setSlider('gSpeed', g.speed); setSlider('gHue', g.hue); setSlider('gSat', g.sat); setSlider('gVal', g.val);
-  paintHsv('g', g.hue, g.sat, g.val);
-}
-function renderAll() { renderTabs(); renderBoard(); renderKey(); renderLayer(); renderGlobal(); }
+  const g = S.cfg.g, meta = EFFECT_META[g.effect] || EFFECT_META[0];
+  setSwitch($('gOn'), g.on); $('gOnTxt').textContent = g.on ? 'On' : 'Off';
+  $('gBody').classList.toggle('dim', !g.on); $('gBody').inert = !g.on;
 
-function setSlider(id, v) { $(id).value = v; $(id + 'O').textContent = v; }
-function paintHsv(p, h, s, v) {
-  $(p + 'Sw').style.background = hsvCss(h, s, v);
-  $(p + 'Hue').style.background = 'linear-gradient(90deg,' + [0, 60, 120, 180, 240, 300, 359].map((x) => hsvCss(x, 100, 100)).join(',') + ')';
-  $(p + 'Sat').style.background = `linear-gradient(90deg,${hsvCss(h, 0, 100)},${hsvCss(h, 100, 100)})`;
-  $(p + 'Val').style.background = `linear-gradient(90deg,#000,${hsvCss(h, s, 100)})`;
+  // Master Brightness
+  $('gBrt').max = brtMax();
+  $('gBrt').value = g.val;
+  $('gBrtVal').textContent = `${g.val} / ${brtMax()} (${Math.round((g.val / brtMax()) * 100)}%)`;
+
+  setRadios($('gEffect'), g.effect);
+  $('gEffectHint').textContent = meta.d;
+
+  // Effect colour modes:
+  // Rainbow (2 Spectrum, 3 Swirl, 5 Radial)
+  const isRainbow = g.effect === 2 || g.effect === 3 || g.effect === 5;
+  // Gradient (6)
+  const isGradient = g.effect === 6;
+  // Solid, Breathe, Wave, Starlight (0, 1, 4, 7)
+  const isColor = !isRainbow && !isGradient;
+
+  setOpen($('gColorWrap'), isColor);
+  setOpen($('gRainbowWrap'), isRainbow);
+  setOpen($('gGradientWrap'), isGradient);
+
+  if (isColor) {
+    $('gColorTitle').textContent = g.effect === 4 ? 'Wave base colour' : 'Effect colour';
+    pickers.g.set(g.hue, g.sat, g.val);
+  } else if (isRainbow) {
+    $('gRainbowSat').value = g.sat;
+    $('gRainbowSatO').textContent = g.sat + '%';
+  } else if (isGradient) {
+    renderGradient(g.hue, g.sat);
+  }
+
+  setOpen($('gSpeedWrap'), meta.speed);
+  $('gSpeed').value = g.speed;
+  $('gSpeedO').textContent = g.speed;
+  setRadios($('gReact'), g.react);
+  $('gReactHint').textContent = REACT_DESC[g.react];
+}
+function renderAll() { renderTabs(); paintBoard(); renderKey(); renderLayer(); renderGlobal(); updateSelInfo(); touched(); }
+
+// ---------- edits ----------
+function editKeys(f, group) {
+  const list = [...S.sel]; if (!list.length) return;
+  const plan = list.map((pos) => {
+    const k = { ...keyOf(pos), ...f };
+    if (f.mode !== undefined && f.mode !== keyOf(pos).mode) {
+      if (f.mode === 2 && k.val === 0) k.val = brtMax();
+      if (f.mode === 4 && keyOf(pos).mode !== 2) k.val = 0; // Static from a non-colour mode: no colour yet
+    }
+    return [pos, k];
+  }).filter(([pos, k]) => JSON.stringify(k) !== JSON.stringify(keyOf(pos)));
+  if (!plan.length) return;
+  beginEdit(group || null);
+  for (const [pos, k] of plan) { S.cfg.keys[S.layer][pos] = k; paintKey(pos); }
+  if (plan.length > 12) queueFull(); else plan.forEach(([pos]) => queueKey(S.layer, pos));
+  renderKey(); if (group === undefined || f.mode !== undefined) { /* radios already refreshed */ }
+  touched();
+}
+function editLayer(f, group) {
+  const l = S.cfg.layers[S.layer];
+  if (!Object.keys(f).some((k) => l[k] !== f[k])) return;
+  beginEdit(group || null); Object.assign(l, f); queueLayer(); renderLayer(); touched();
+}
+function editGlobal(f, group) {
+  const g = S.cfg.g, diff = {}; for (const k in f) if (g[k] !== f[k]) diff[k] = f[k];
+  if (!Object.keys(diff).length) return;
+  beginEdit(group || null); Object.assign(g, diff); queueGlobal(diff);
+  renderGlobal(); paintBoard(); renderLayer(); touched();
+}
+function bulkKeys(mutate, msg) {
+  beginEdit(null); for (let p = 0; p < P.NUM_POS; p++) mutate(S.cfg.keys[S.layer][p], p);
+  queueFull(); paintBoard(); renderKey(); touched(); toast(msg, { kind: 'info' });
 }
 
-// ---------- editing handlers ----------
-function bindSlider(id, onChange) {
-  $(id).addEventListener('input', () => { const v = Number($(id).value); $(id + 'O').textContent = v; onChange(v); });
-}
+// ---------- UI wiring ----------
+const pickers = {};
 function initUi() {
-  P.KEY_MODES.forEach((n, i) => {
-    const b = document.createElement('button'); b.textContent = n; b.setAttribute('aria-pressed', 'false');
-    b.onclick = () => editKey({ mode: i }); $('modes').appendChild(b);
+  mountHelp(document);
+  buildBoard(); matchMedia('(max-width: 760px)').addEventListener('change', fitViewBox);
+
+  radios($('modes'), MODE_UI.map((m) => ({ v: m.m, label: m.n, desc: m.d })), (v) => editKeys({ mode: Number(v) }), 'radio');
+  radios($('gEffect'), P.EFFECTS.map((n, i) => ({ v: i, label: n })), (v) => editGlobal({ effect: Number(v) }), 'chip');
+  radios($('gReact'), P.REACTS.map((n, i) => ({ v: i, label: n })), (v) => editGlobal({ react: Number(v) }), 'chip');
+  radios($('lReact'), [{ v: 255, label: 'Global default' }, ...P.REACTS.map((n, i) => ({ v: i, label: n }))], (v) => editLayer({ react: Number(v) }), 'chip');
+
+  pickers.k = createPicker({ max: 40, onInput: (c) => editKeys({ hue: c.h, sat: c.s, val: c.v }, 'kc' + S.layer) });
+  pickers.l = createPicker({ max: 40, onInput: (c) => editLayer({ hue: c.h, sat: c.s, val: c.v }, 'lc' + S.layer) });
+  pickers.g = createPicker({ max: 40, showVal: false, getVal: () => S.cfg.g.val, onInput: (c) => editGlobal({ hue: c.h, sat: c.s }, 'gc') });
+  $('keyPicker').append(pickers.k.el); $('hlPicker').append(pickers.l.el); $('gPicker').append(pickers.g.el);
+
+  // Master brightness & effect sliders
+  $('gBrt').addEventListener('input', (e) => editGlobal({ val: Number(e.target.value) }, 'gBrt'));
+  $('gRainbowSat').addEventListener('input', (e) => editGlobal({ sat: Number(e.target.value) }, 'rainbowSat'));
+  $('gradHue').addEventListener('input', (e) => editGlobal({ hue: Number(e.target.value) }, 'gradHue'));
+  $('gradSat').addEventListener('input', (e) => editGlobal({ sat: Number(e.target.value) }, 'gradSat'));
+
+  const gp = $('gradPresets');
+  GRADIENT_PRESETS.forEach((p) => {
+    const c1 = P.hsvToRgb(p.hue, p.sat, 100);
+    const c2 = P.hsvToRgb((p.hue + 120) % 360, p.sat, 100);
+    const grad = `linear-gradient(90deg, rgb(${c1.join(',')}), rgb(${c2.join(',')}))`;
+    const b = h('button', {
+      type: 'button',
+      class: 'grad-chip',
+      dataset: { hue: p.hue, sat: p.sat },
+      onclick: () => editGlobal({ hue: p.hue, sat: p.sat }, 'gradPreset')
+    }, h('span', { class: 'grad-swatch', style: `--grad:${grad}` }), p.name);
+    gp.appendChild(b);
   });
-  P.EFFECTS.forEach((n, i) => $('gEffect').add(new Option(n, i)));
-  P.REACTS.forEach((n, i) => { $('gReact').add(new Option(n, i)); $('lReact').add(new Option(n, i)); });
-  $('lReact').add(new Option('Inherit global', 255), 0);
 
-  bindSlider('kHue', (v) => editKey({ hue: v })); bindSlider('kSat', (v) => editKey({ sat: v })); bindSlider('kVal', (v) => editKey({ val: v }));
-  const editL = (f) => { Object.assign(S.cfg.layers[S.layer], f); const l = S.cfg.layers[S.layer]; paintHsv('l', l.hue, l.sat, l.val); queueLayer(); };
-  bindSlider('lHue', (v) => editL({ hue: v })); bindSlider('lSat', (v) => editL({ sat: v })); bindSlider('lVal', (v) => editL({ val: v }));
-  $('lReact').onchange = () => editL({ react: Number($('lReact').value) });
+  $('keyCustom').onclick = () => { const on = $('keyCustom').getAttribute('aria-checked') === 'true'; editKeys({ val: on ? 0 : brtMax() }); };
+  $('hlSwitch').onclick = () => { const on = $('hlSwitch').getAttribute('aria-checked') === 'true'; editLayer({ val: on ? 0 : brtMax() }); };
+  $('gOn').onclick = () => editGlobal({ on: S.cfg.g.on ? 0 : 1 });
+  $('gSpeed').addEventListener('input', () => { $('gSpeedO').textContent = $('gSpeed').value; editGlobal({ speed: Number($('gSpeed').value) }, 'gspeed'); });
 
-  const editG = (f) => { Object.assign(S.cfg.g, f); const g = S.cfg.g; paintHsv('g', g.hue, g.sat, g.val); queueGlobal(f); };
-  $('gOn').onchange = () => editG({ on: $('gOn').checked ? 1 : 0 });
-  $('gEffect').onchange = () => editG({ effect: Number($('gEffect').value) });
-  $('gReact').onchange = () => editG({ react: Number($('gReact').value) });
-  bindSlider('gSpeed', (v) => editG({ speed: v })); bindSlider('gHue', (v) => editG({ hue: v }));
-  bindSlider('gSat', (v) => editG({ sat: v })); bindSlider('gVal', (v) => editG({ val: v }));
-
-  $('btnConnect').onclick = connect;
-  $('btnSave').onclick = () => guarded(async () => {
-    await flushAll(); clearTimeout(S.timers.layer);
-    await enqueue(() => S.dev.request(P.CMD.SAVE, [0]));
-    setDirty(false); msg('Saved to keyboard.', 'ok');
+  $('selAll').onclick = () => setSel(new Set(LEFT), S.primary ?? LEFT[0]);
+  $('selRow').onclick = () => { if (S.primary != null) setSel(new Set(LEFT.filter((p) => rowOf(p) === rowOf(S.primary))), S.primary); };
+  $('selNone').onclick = () => setSel(new Set(), null);
+  $('btnCopy').onclick = () => {
+    const src = Number($('copySrc').value); if (Number.isNaN(src)) return;
+    bulkKeys((k, p) => Object.assign(k, S.cfg.keys[src][p]), `Copied key settings from ${LAYER_NAMES[src]} to ${LAYER_NAMES[S.layer]}. Ctrl+Z undoes it.`);
+  };
+  // copy must read the source before any mutation: wrap with a snapshot of src
+  const origCopy = $('btnCopy').onclick;
+  $('btnCopy').onclick = () => { const src = Number($('copySrc').value); const frozen = S.cfg.keys[src].map((k) => ({ ...k })); bulkKeys((k, p) => Object.assign(k, frozen[p]), `Copied key settings from ${LAYER_NAMES[src]} to ${LAYER_NAMES[S.layer]}. Ctrl+Z undoes it.`); void origCopy; };
+  document.querySelectorAll('[data-all]').forEach((b) => {
+    b.onclick = () => { const m = Number(b.dataset.all); bulkKeys((k) => { k.mode = m; }, `Every key on ${LAYER_NAMES[S.layer]} set to ${b.textContent}. Ctrl+Z undoes it.`); };
   });
-  $('btnReload').onclick = () => guarded(async () => { await flushAll(); await enqueue(() => loadAll()); });
-  $('btnWalk').onclick = () => guarded(() => enqueue(() => S.dev.request(P.CMD.WALK)));
-  $('btnDefaults').onclick = () => {
-    if (!confirm('Restore factory colors and effects? This overwrites the saved config on the keyboard.')) return;
+
+  $('btnConnect').onclick = $('btnConnect2').onclick = connect;
+  $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
+  $('btnIntro').onclick = () => { $('intro').hidden = !$('intro').hidden; if (!$('intro').hidden) $('intro').scrollIntoView({ block: 'nearest' }); };
+  $('introClose').onclick = () => { $('intro').hidden = true; localStorage.setItem('rgbpk.intro', '1'); };
+
+  $('btnSave').onclick = async () => {
+    const b = $('btnSave'); b.classList.add('busy');
+    try {
+      await guarded(async () => {
+        await flushAll(); await enqueue(() => S.dev.request(P.CMD.SAVE, [0]));
+        S.savedSnap = snap(); touched(); toast('Saved to the keyboard. It will keep these settings after a restart.');
+      });
+    } finally { b.classList.remove('busy'); }
+  };
+  $('btnReload').onclick = async () => {
+    if (S.dirty && !(await confirmDialog({ title: 'Discard unsaved changes?', body: 'Re-reading loads what is stored on the keyboard and drops your current preview.', confirm: 'Discard and re-read' }))) return;
+    guarded(async () => { await flushAll(); await enqueue(() => loadAll()); toast('Loaded settings from the keyboard.', { kind: 'info' }); });
+  };
+  $('btnWalk').onclick = () => guarded(async () => { await enqueue(() => S.dev.request(P.CMD.WALK)); toast('LED walk test started. Watch the keyboard.', { kind: 'info' }); });
+  $('btnDefaults').onclick = async () => {
+    if (!(await confirmDialog({ title: 'Restore default colours and effects?', body: 'This overwrites the settings saved on the keyboard with the factory defaults. You can export your current setup first.', confirm: 'Restore defaults', danger: true }))) return;
     guarded(async () => {
-      await flushAll(); clearTimeout(S.timers.layer);
-      await enqueue(async () => { await S.dev.request(P.CMD.DEFAULTS); });
-      await enqueue(() => loadAll());
-      msg('Defaults restored.', 'ok');
+      await flushAll(); await enqueue(async () => { await S.dev.request(P.CMD.DEFAULTS); });
+      await enqueue(() => loadAll()); toast('Defaults restored.');
     });
   };
   $('btnExport').onclick = () => {
     const blob = new Blob([JSON.stringify(P.configToJson(S.cfg), null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'sofle-rgb.json'; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Exported sofle-rgb.json.', { kind: 'info' });
   };
   $('btnImport').onclick = () => $('file').click();
   $('file').onchange = async () => {
     const f = $('file').files[0]; $('file').value = ''; if (!f) return;
     let cfg;
-    try { cfg = P.configFromJson(JSON.parse(await f.text())); } catch (e) { msg('Import failed: ' + e.message); return; }
-    guarded(async () => {
-      await flushAll();
-      await enqueue(async () => {
-        const img = P.packConfig(cfg);
-        await S.dev.writeRange(img, 0, img.length, progress); progress(null);
-        await S.dev.request(P.CMD.PREVIEW, [P.F_FIX_CRC]);
-      });
-      S.cfg = cfg; setDirty(true); renderAll(); msg('Imported and previewing. Press Save to keep it.', 'info');
-    });
+    try { cfg = P.configFromJson(JSON.parse(await f.text())); } catch (e) { toast('Import failed: ' + e.message, { kind: 'err' }); return; }
+    cfg.g.val = Math.min(cfg.g.val, brtMax());
+    beginEdit(null); S.cfg = cfg; queueFull(); renderAll();
+    toast('Imported and previewing on the keyboard. Press Save to keep it.', { kind: 'info' });
   };
-}
-function editKey(f) {
-  if (S.sel == null) return;
-  const k = S.cfg.keys[S.layer][S.sel];
-  if (f.mode !== undefined && f.mode !== k.mode && (f.mode === 2 || f.mode === 4) && k.val === 0) f.val = 100;
-  Object.assign(k, f);
-  if (f.mode !== undefined) renderKey(); else { paintHsv('k', k.hue, k.sat, k.val); }
-  refreshKeyCell(S.sel);
-  queueKey(S.layer, S.sel);
+
+  document.addEventListener('keydown', (e) => {
+    if (!S.ready || e.defaultPrevented) return;
+    const t = e.target, typing = t.matches?.('input[type=text],input[type=number],textarea');
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (mod && k === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (mod && k === 'y' && !typing) { e.preventDefault(); redo(); }
+    else if (e.key === 'Escape' && !isPopOpen() && !$('dlg').open && S.sel.size && !typing) setSel(new Set(), null);
+  });
+  window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 }
 
 // ---------- boot ----------
 async function boot() {
   if (params.has('selftest')) {
-    document.querySelector('header').hidden = true; $('main').hidden = true;
+    document.querySelector('header').hidden = true; $('empty').hidden = true; $('progress').hidden = true;
     const box = $('selftest'); box.hidden = false; box.textContent = 'Running self tests...';
     const { runAll } = await import('./selftest.js');
     const res = await runAll(); box.textContent = '';
     for (const r of res) { const d = document.createElement('div'); d.className = r.ok ? 'ok' : 'fail'; d.textContent = (r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.ok ? '' : ' -> ' + r.error); box.appendChild(d); }
-    const h = document.createElement('h3'); const fails = res.filter((r) => !r.ok).length;
-    h.textContent = fails ? `${fails} FAILED` : `All ${res.length} passed`; box.appendChild(h);
+    const hh = document.createElement('h3'); const fails = res.filter((r) => !r.ok).length;
+    hh.textContent = fails ? `${fails} FAILED` : `All ${res.length} passed`; box.appendChild(hh);
+    return;
+  }
+  initUi(); renderAll(); showView(false);
+  if (DEMO) {
+    document.title = 'Sofle RGB configurator (demo)';
+    const { demoHid } = await import('./demo.js');
+    await guarded(() => useDevice(demoHid()));
+    const selPos = params.has('key') ? Number(params.get('key')) : 14;
+    if (LEFT.includes(selPos)) setSel(new Set([selPos]), selPos);
     return;
   }
   if (!P.hidSupported()) {
-    $('unsupported').hidden = false; $('btnConnect').disabled = true; $('main').hidden = true; return;
+    $('unsupported').hidden = false; $('btnConnect2').disabled = true; $('btnConnect').disabled = true;
+    $('emptyLead').textContent = 'Open this page in a Chromium browser to configure your keyboard.'; return;
   }
-  S.cfg = P.defaultConfig();
-  initUi();
-  renderAll();
-  navigator.hid.addEventListener('disconnect', (e) => { if (S.dev && e.device === S.dev.hid) { onDisconnected(); msg('Keyboard disconnected.', 'err', connect); } });
+  navigator.hid.addEventListener('disconnect', (e) => { if (S.dev && e.device === S.dev.hid) onDisconnected(); });
   navigator.hid.addEventListener('connect', (e) => { if (!S.dev && P.isRgbpkDevice(e.device)) autoReconnect(); });
-  window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   autoReconnect();
 }
 boot();

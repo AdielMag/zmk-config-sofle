@@ -2,87 +2,260 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d0f14">
 <title>Sofle RGB configurator</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- icon sprite (stroke icons, 24x24) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.3a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 4"/><path d="M12 17.6h.01"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3.5a6 6 0 0 1-12 0z"/><path d="M12 17.5V21"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3.5 3.5V20a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M8 3v5h7V3"/><path d="M8 21v-7h8v7"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10.5 5 4.5 5-4.5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 7.5 5-4.5 5 4.5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v5h-5"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 3.5v5h5"/></symbol>
+  <symbol id="i-walk" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19.5 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.4h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M5 15.5V6a2 2 0 0 1 2-2h9.5"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9.5h.01M10 9.5h.01M14 9.5h.01M17.5 9.5h.01M7.5 14h9"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12h2.5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
+  <symbol id="i-sun-dim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 4v2M12 18v2M4 12h2M18 12h2"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.2"/><rect x="13" y="3" width="8" height="8" rx="2.2"/><rect x="3" y="13" width="8" height="8" rx="2.2"/><rect x="13" y="13" width="8" height="8" rx="2.2"/></symbol>
+</svg>
+
+<a class="skip" href="#main">Skip to content</a>
+
 <header class="top">
-  <h1>Sofle RGB</h1>
-  <span id="conn" class="pill off">Disconnected</span>
-  <span id="fw" class="muted"></span>
+  <div class="brand"><svg class="ic logo" aria-hidden="true"><use href="#i-logo"/></svg><h1>Sofle RGB</h1></div>
+  <span id="conn" class="status" data-state="off" role="status"><i class="dot" aria-hidden="true"></i><span id="connText">Not connected</span></span>
+  <span id="dirty" class="pill-warn" hidden role="status">Unsaved changes</span>
   <span class="spacer"></span>
-  <span id="dirty" class="pill warn" hidden>Unsaved on keyboard</span>
-  <button id="btnConnect" class="primary">Connect</button>
+  <div class="hbtns">
+    <button id="btnUndo" class="iconbtn" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+    <button id="btnRedo" class="iconbtn" type="button" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
+    <button id="btnIntro" class="iconbtn" type="button" aria-label="How this works" title="How this works"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg></button>
+    <button id="btnConnect" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg><span>Connect</span></button>
+    <button id="btnSave" class="btn primary" type="button" disabled title="Writes the current settings to keyboard flash"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Save to keyboard</span></button>
+  </div>
 </header>
+<div id="progress" class="progress" hidden role="progressbar" aria-label="Transferring" aria-valuemin="0" aria-valuemax="100"><div></div></div>
 
-<div id="msg" class="msg" hidden><span id="msgText"></span><button id="msgRetry" hidden>Retry</button><button id="msgClose" aria-label="Dismiss">&times;</button></div>
-<div id="progress" class="progress" hidden><div></div></div>
-
-<main id="main" class="disabled">
-  <section class="card board">
-    <div class="tabs" id="tabs" role="tablist"></div>
-    <div class="boardwrap"><svg id="board" viewBox="0 0 860 340" role="group" aria-label="Keyboard layout"></svg></div>
-    <p class="muted small">Left half only; right half is not built yet. Click a key to edit. Layer tabs with a dot are active on the keyboard right now.</p>
-  </section>
-
-  <section class="card" id="keyPanel">
-    <h2>Key <span id="keyName" class="muted"></span></h2>
-    <div class="seg" id="modes"></div>
-    <p class="muted small" id="modeHelp"></p>
-    <div id="colorBox">
-      <label class="row">Hue <input type="range" id="kHue" min="0" max="359"><output id="kHueO"></output></label>
-      <label class="row">Sat <input type="range" id="kSat" min="0" max="100"><output id="kSatO"></output></label>
-      <label class="row">Val <input type="range" id="kVal" min="0" max="100"><output id="kValO"></output></label>
-      <div class="swatchrow"><span id="kSw" class="swatch"></span><span class="muted small" id="kValNote"></span></div>
+<section id="empty" class="empty" aria-labelledby="emptyTitle">
+  <div class="empty-card">
+    <svg class="ic empty-ic" aria-hidden="true"><use href="#i-keyboard"/></svg>
+    <h2 id="emptyTitle">Connect your Sofle</h2>
+    <p id="emptyLead">Plug the keyboard in over USB, then press Connect and choose it in the browser prompt. Nothing changes until you edit something.</p>
+    <div class="empty-actions">
+      <button id="btnConnect2" class="btn primary lg" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg><span>Connect keyboard</span></button>
+      <a class="btn lg" href="?demo">Try the demo</a>
     </div>
+    <p id="unsupported" class="notice" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span>This browser can't talk to the keyboard (no WebHID). Use Chrome or Edge on desktop, over https or http://localhost. Firefox and Safari don't support it. The demo still works.</span></p>
+  </div>
+</section>
+
+<main id="main" hidden>
+  <section id="intro" class="intro" hidden aria-labelledby="introTitle">
+    <div class="intro-head"><h2 id="introTitle">How this works</h2><button id="introClose" class="iconbtn sm" type="button" aria-label="Dismiss"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <ol class="intro-steps">
+      <li><b>Pick</b> a layer, then click a key to colour it. Shift+click selects several.</li>
+      <li><b>Preview</b> is live: every change shows on the keyboard at once, and is lost if it loses power.</li>
+      <li><b>Save</b> writes to the keyboard's flash so it stays. The Save button lights up when there is something to save.</li>
+    </ol>
   </section>
 
-  <section class="card" id="layerPanel">
-    <h2>Layer <span id="layerName" class="muted"></span></h2>
-    <label class="row">Keypress effect <select id="lReact"></select></label>
-    <p class="muted small">Highlight color for keypress effects (value 0 = not used).</p>
-    <label class="row">Hue <input type="range" id="lHue" min="0" max="359"><output id="lHueO"></output></label>
-    <label class="row">Sat <input type="range" id="lSat" min="0" max="100"><output id="lSatO"></output></label>
-    <label class="row">Val <input type="range" id="lVal" min="0" max="100"><output id="lValO"></output></label>
-    <div class="swatchrow"><span id="lSw" class="swatch"></span></div>
-  </section>
+  <div class="layout">
+    <div class="col-main">
+      <section class="card board-card" aria-labelledby="boardTitle">
+        <div class="card-head wrap">
+          <h2 id="boardTitle">Layer <span data-help="layers"></span></h2>
+          <div class="seg tabs" id="tabs" role="tablist" aria-label="Layer"></div>
+        </div>
+        <div class="selbar">
+          <span id="selInfo" class="muted" aria-live="polite"></span>
+          <span class="spacer"></span>
+          <button id="selAll" class="btn sm" type="button">All keys</button>
+          <button id="selRow" class="btn sm" type="button">Row</button>
+          <button id="selNone" class="btn sm" type="button">Clear</button>
+          <span data-help="board"></span>
+        </div>
+        <div class="boardwrap" id="boardwrap">
+          <svg id="board" role="group" aria-label="Keyboard, left half"></svg>
+          <div class="skeleton" aria-hidden="true"></div>
+          <div class="offbadge" id="offBadge" hidden>LEDs are off</div>
+        </div>
+        <div class="legend">
+          <span><i class="lg-cap solid"></i>Colour</span>
+          <span><i class="lg-cap fx"></i>Effect</span>
+          <span><i class="lg-cap trans"></i>Transparent</span>
+          <span><i class="lg-cap off"></i>Off</span>
+          <span class="spacer"></span>
+          <span class="muted">Right half not connected yet <span data-help="rightHalf"></span></span>
+        </div>
+      </section>
 
-  <section class="card" id="globalPanel">
-    <h2>Global</h2>
-    <label class="row">LEDs on <input type="checkbox" id="gOn"></label>
-    <label class="row">Effect <select id="gEffect"></select></label>
-    <label class="row">Keypress effect <select id="gReact"></select></label>
-    <label class="row">Speed <input type="range" id="gSpeed" min="1" max="5"><output id="gSpeedO"></output></label>
-    <label class="row">Hue <input type="range" id="gHue" min="0" max="359"><output id="gHueO"></output></label>
-    <label class="row">Sat <input type="range" id="gSat" min="0" max="100"><output id="gSatO"></output></label>
-    <label class="row">Val <input type="range" id="gVal" min="0" max="40"><output id="gValO"></output></label>
-    <div class="swatchrow"><span id="gSw" class="swatch"></span></div>
-  </section>
+      <div class="editors">
+        <section class="card" id="keyCard" aria-labelledby="keyTitle">
+          <div class="card-head">
+            <h2 id="keyTitle">Key <span data-help="keyMode"></span></h2>
+            <span id="keyName" class="chip-name"></span>
+          </div>
+          <div id="keyEmpty" class="placeholder">
+            <p><b>No key selected.</b> Click a key on the board to edit it.</p>
+            <p class="muted">Shift+click selects a range, Ctrl+click adds keys. Arrow keys move between keys.</p>
+          </div>
+          <div id="keyBody">
+            <div class="radios" id="modes" role="radiogroup" aria-label="Key mode"></div>
+            <div class="collapse" id="keyColorWrap"><div class="collapse-in">
+              <div id="keyCustomRow" class="switchrow" hidden>
+                <div><div class="lbl">Custom colour</div><div class="muted small">Off: the key keeps the effect colour but ignores keypress effects.</div></div>
+                <button id="keyCustom" class="switch" type="button" role="switch" aria-checked="false" aria-label="Custom colour"><i></i></button>
+              </div>
+              <div class="collapse" id="keyPickerWrap"><div class="collapse-in">
+                <div class="grouplabel">Colour <span data-help="keyColor"></span></div>
+                <div id="keyPicker"></div>
+              </div></div>
+            </div></div>
+          </div>
+        </section>
 
-  <section class="card actions">
-    <h2>Keyboard</h2>
-    <div class="btns">
-      <button id="btnSave" class="primary">Save to keyboard</button>
-      <button id="btnReload">Re-read from keyboard</button>
-      <button id="btnWalk">LED walk test</button>
-      <button id="btnDefaults" class="danger">Restore defaults</button>
+        <section class="card" id="layerCard" aria-labelledby="layerTitle">
+          <div class="card-head"><h2 id="layerTitle">Layer settings <span id="layerName" class="chip-name"></span></h2></div>
+          <div class="grouplabel">Keypress effect on this layer <span data-help="layerReact"></span></div>
+          <div class="chips" id="lReact" role="radiogroup" aria-label="Keypress effect on this layer"></div>
+          <p class="muted small hint" id="lReactHint"></p>
+          <div class="collapse" id="hlWrap"><div class="collapse-in">
+            <div class="switchrow">
+              <div><div class="lbl">Highlight colour <span data-help="highlight"></span></div><div class="muted small" id="hlHint"></div></div>
+              <button id="hlSwitch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Custom highlight colour"><i></i></button>
+            </div>
+            <div class="collapse" id="hlPickerWrap"><div class="collapse-in"><div id="hlPicker"></div></div></div>
+          </div></div>
+          <p class="muted small reason" id="hlReason" hidden></p>
+          <div class="divider"></div>
+          <div class="grouplabel">Layer tools <span data-help="layerTools"></span></div>
+          <div class="toolrow">
+            <label class="muted small" for="copySrc">Copy keys from</label>
+            <select id="copySrc" class="select"></select>
+            <button id="btnCopy" class="btn sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+          </div>
+          <div class="toolrow">
+            <span class="muted small">Set every key to</span>
+            <button class="btn sm" type="button" data-all="0">Transparent</button>
+            <button class="btn sm" type="button" data-all="3">Effect</button>
+            <button class="btn sm" type="button" data-all="1">Off</button>
+          </div>
+        </section>
+      </div>
     </div>
-    <h2>File</h2>
-    <div class="btns">
-      <button id="btnExport">Export JSON</button>
-      <button id="btnImport">Import JSON</button>
-      <input type="file" id="file" accept="application/json,.json" hidden>
+
+    <div class="col-side">
+      <section class="card" id="globalCard" aria-labelledby="gTitle">
+        <div class="card-head">
+          <h2 id="gTitle">Lighting <span data-help="lighting"></span></h2>
+          <div class="onoff"><span id="gOnTxt" class="muted small">On</span><button id="gOn" class="switch" type="button" role="switch" aria-checked="true" aria-label="LEDs on"><i></i></button></div>
+        </div>
+        <div id="gBody">
+          <div class="grouplabel">
+            <span>Brightness</span>
+            <span data-help="brightness"></span>
+            <span class="grow"></span>
+            <span id="gBrtVal" class="num">20 / 40 (50%)</span>
+          </div>
+          <div class="sliderrow">
+            <svg class="ic muted" aria-hidden="true"><use href="#i-sun-dim"/></svg>
+            <input id="gBrt" type="range" min="0" max="40" step="1" class="pk-range brt" aria-label="Global brightness">
+            <svg class="ic muted" aria-hidden="true"><use href="#i-sun"/></svg>
+          </div>
+
+          <div class="grouplabel mt">Effect <span data-help="effect"></span></div>
+          <div class="chips fx" id="gEffect" role="radiogroup" aria-label="Effect"></div>
+          <p class="muted small hint" id="gEffectHint"></p>
+
+          <div class="collapse" id="gColorWrap"><div class="collapse-in">
+            <div class="grouplabel"><span id="gColorTitle">Base colour</span> <span data-help="color"></span></div>
+            <div id="gPicker"></div>
+          </div></div>
+
+          <div class="collapse" id="gRainbowWrap"><div class="collapse-in">
+            <div class="grouplabel">Rainbow spectrum <span data-help="rainbow"></span></div>
+            <div class="fx-preview-bar rainbow-anim"></div>
+            <p class="muted small hint">Continuous 360° rainbow generated automatically across the keys.</p>
+            <div class="sliderrow mt-sm">
+              <span class="muted small">Pastel</span>
+              <input id="gRainbowSat" type="range" min="0" max="100" step="1" class="pk-range sat" aria-label="Rainbow saturation">
+              <span class="muted small">Vivid</span>
+              <output id="gRainbowSatO" class="num"></output>
+            </div>
+          </div></div>
+
+          <div class="collapse" id="gGradientWrap"><div class="collapse-in">
+            <div class="grouplabel">Gradient spectrum <span data-help="gradient"></span></div>
+            <div id="gradPreview" class="fx-preview-bar grad-bar"></div>
+            <div class="grad-labels">
+              <span id="gradStartTxt" class="muted small">Left: #ff0055</span>
+              <span id="gradEndTxt" class="muted small">Right: #00ccff</span>
+            </div>
+            <div class="grouplabel mt-sm">Presets</div>
+            <div class="chips grad-chips" id="gradPresets" role="group" aria-label="Gradient presets"></div>
+            <div class="grouplabel mt-sm">Rotate gradient hues</div>
+            <div class="sliderrow">
+              <input id="gradHue" type="range" min="0" max="359" step="1" class="pk-range pk-hue" aria-label="Gradient start hue">
+              <output id="gradHueO" class="num"></output>
+            </div>
+            <div class="sliderrow mt-xs">
+              <span class="muted small">Pastel</span>
+              <input id="gradSat" type="range" min="0" max="100" step="1" class="pk-range sat" aria-label="Gradient saturation">
+              <span class="muted small">Vivid</span>
+              <output id="gradSatO" class="num"></output>
+            </div>
+          </div></div>
+
+          <div class="collapse" id="gSpeedWrap"><div class="collapse-in">
+            <div class="grouplabel">Speed <span data-help="speed"></span></div>
+            <div class="sliderrow"><span class="muted small">Slow</span><input id="gSpeed" type="range" min="1" max="5" step="1" class="pk-range speed" aria-label="Speed"><span class="muted small">Fast</span><output id="gSpeedO" class="num"></output></div>
+          </div></div>
+
+          <div class="grouplabel">Keypress effect <span data-help="react"></span></div>
+          <div class="chips" id="gReact" role="radiogroup" aria-label="Keypress effect"></div>
+          <p class="muted small hint" id="gReactHint"></p>
+        </div>
+      </section>
+
+      <section class="card" id="devCard" aria-labelledby="devTitle">
+        <div class="card-head"><h2 id="devTitle">Keyboard <span data-help="device"></span></h2></div>
+        <div class="btnlist">
+          <button id="btnReload" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Re-read from keyboard</button>
+          <button id="btnWalk" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg>LED walk test</button>
+          <button id="btnDefaults" class="btn danger" type="button"><svg class="ic" aria-hidden="true"><use href="#i-restore"/></svg>Restore defaults</button>
+        </div>
+        <div class="grouplabel mt">Save and share <span data-help="file"></span></div>
+        <div class="btnlist two">
+          <button id="btnExport" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Export JSON</button>
+          <button id="btnImport" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Import JSON</button>
+          <input type="file" id="file" accept="application/json,.json" hidden>
+        </div>
+        <p class="muted small hint">Preview vs Save <span data-help="previewSave"></span></p>
+        <dl id="fw" class="fw"></dl>
+      </section>
     </div>
-    <p class="muted small">Import uploads and previews live; press Save to keep it.</p>
-  </section>
+  </div>
 </main>
 
-<div id="unsupported" class="card" hidden>
-  <h2>Browser not supported</h2>
-  <p>WebHID is needed. Use Chrome, Edge or another Chromium browser on desktop (Firefox and Safari do not support it). The page must be served over https or http://localhost.</p>
-</div>
 <div id="selftest" hidden></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<dialog id="dlg" class="dlg" aria-labelledby="dlgTitle" aria-describedby="dlgBody">
+  <h2 id="dlgTitle"></h2><p id="dlgBody"></p>
+  <div class="dlg-actions"><button id="dlgCancel" class="btn" type="button">Cancel</button><button id="dlgOk" class="btn primary" type="button">Confirm</button></div>
+</dialog>
 
 <script type="module" src="app.js"></script>
 </body>

@@ -45,7 +45,7 @@ export const tests = [
   ['crc16 empty = 0xFFFF', () => eq(P.crc16(new Uint8Array(0)), 0xffff)],
   ['config size is 1004 = 42 chunks (last 20)', () => {
     eq(P.CFG_SIZE, 1004);
-    const c = P.chunkPlan(); eq(c.length, 42); eq(c[41], { offset: 984, n: 20 }); eq(c[0], { offset: 0, n: 24 });
+    const c = P.chunkPlan(P.CFG_SIZE, 24); eq(c.length, 42); eq(c[41], { offset: 984, n: 20 }); eq(c[0], { offset: 0, n: 24 });
     eq(c.reduce((a, x) => a + x.n, 0), 1004);
   }],
   ['request encode/decode', () => {
