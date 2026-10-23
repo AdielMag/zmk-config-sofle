@@ -4,7 +4,8 @@ import { Studio, StudioError, openSerial } from './studio/client.js';
 import { createMock } from './studio/mock.js';
 import { hidLabel, hidGroups, MODS, split, withMods } from './studio/keycodes.js';
 
-const S = { dev: null, t: null, info: null, beh: new Map(), km: null, layout: null, layer: 0, sel: null, locked: true, unsaved: false, busy: false, filter: '' };
+const S = { dev: null, t: null, info: null, beh: new Map(), km: null, layout: null, layer: 0, sel: null, locked: true, unsaved: false, busy: false, filter: '', renaming: false, poll: null };
+let chain = Promise.resolve();
 let root;
 const U = 0.56; // px per 1/100 key unit
 
@@ -37,11 +38,11 @@ function labelOf(b) {
 // ---- connect / data ----
 async function connect() {
   try {
-    if (new URLSearchParams(location.search).has('demo')) { const m = createMock(); S.t = m.t; S.dev = m.dev; await load(); return; }
+    if (new URLSearchParams(location.search).has('demo')) { const q = new URLSearchParams(location.search), m = createMock(Number(q.get('lock') || 0)); S.t = m.t; S.dev = m.dev; await load(); return; }
     const t = await openSerial(); S.t = t;
     S.dev = new Studio(t);
-    S.dev.onClose = () => { S.dev = null; S.t = null; toast('Keyboard serial port closed.', { kind: 'err' }); render(); };
-    S.dev.onNotify = (n) => { if (n.type === 'lock') { S.locked = n.locked; render(); } if (n.type === 'unsaved') { S.unsaved = n.unsaved; render(); } };
+    S.dev.onClose = () => { stopPoll(); S.km = null; S.dev = null; S.t = null; toast('Keyboard serial port closed.', { kind: 'err' }); render(); };
+    S.dev.onNotify = (n) => { if (n.type === 'lock') { S.locked = n.locked; if (!n.locked && !S.km) { stopPoll(); loadData(); } else render(); } if (n.type === 'unsaved') { S.unsaved = n.unsaved; render(); } };
     await load();
   } catch (e) {
     if (e?.name === 'NotFoundError') return; // user closed the chooser
@@ -50,25 +51,48 @@ async function connect() {
     S.dev = null; S.t = null; render();
   }
 }
+function stopPoll() { if (S.poll) { clearInterval(S.poll); S.poll = null; } }
+function startPoll() {
+  if (S.poll) return;
+  S.poll = setInterval(async () => {
+    if (!S.dev) return stopPoll();
+    try { const locked = await S.dev.isLocked(); if (!locked) { stopPoll(); S.locked = false; await loadData(); } } catch {}
+  }, 1000);
+}
 async function load() {
-  S.busy = true; render();
+  S.busy = true; S.km = null; render();
   try {
     S.info = await S.dev.deviceInfo();
     S.locked = await S.dev.isLocked();
+    S.busy = false;
+    if (S.locked) { render(); startPoll(); return; }
+    await loadData();
+  } catch (e) { S.busy = false; toast('Read failed: ' + e.message, { kind: 'err' }); render(); }
+}
+async function loadData() {
+  S.busy = true; render();
+  try {
     S.beh = await S.dev.behaviors();
     S.layout = await S.dev.physicalLayout();
     S.km = await S.dev.keymap();
     S.unsaved = await S.dev.unsaved();
-    S.layer = Math.min(S.layer, S.km.layers.length - 1); S.sel = Number(new URLSearchParams(location.search).get('ksel') ?? NaN); if (Number.isNaN(S.sel)) S.sel = null;
-  } catch (e) { toast('Read failed: ' + e.message, { kind: 'err' }); }
+    S.layer = Math.min(Number(new URLSearchParams(location.search).get('klayer') ?? S.layer), S.km.layers.length - 1);
+    S.sel = Number(new URLSearchParams(location.search).get('ksel') ?? NaN); if (Number.isNaN(S.sel)) S.sel = null;
+  } catch (e) {
+    if (e instanceof StudioError && e.code === 1) { S.locked = true; startPoll(); } else toast('Read failed: ' + e.message, { kind: 'err' });
+  }
   S.busy = false; render();
 }
 const lay = () => S.km.layers[S.layer];
 
-async function run(fn, okMsg) {
-  try { await fn(); if (okMsg) toast(okMsg); }
-  catch (e) { toast(e.message || String(e), { kind: 'err' }); if (e instanceof StudioError && e.code === 1) S.locked = true; }
-  render();
+function run(fn, okMsg) {
+  const p = chain.then(async () => {
+    try { await fn(); if (okMsg) toast(okMsg); }
+    catch (e) { toast(e.message || String(e), { kind: 'err' }); if (e instanceof StudioError && e.code === 1) { S.locked = true; startPoll(); } }
+    render();
+  });
+  chain = p.catch(() => {});
+  return p;
 }
 async function setBinding(b) {
   const l = lay(), pos = S.sel;
@@ -109,14 +133,11 @@ function board() {
 function layerBar() {
   const l = lay(), n = S.km.layers.length, busy = !S.dev;
   const tabs = h('div', { class: 'seg', role: 'tablist' }, S.km.layers.map((x, i) =>
-    h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': i === S.layer, onclick: () => { S.layer = i; render(); } }, x.name || `Layer ${i}`)));
+    h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(i === S.layer), onclick: () => { S.layer = i; S.renaming = false; render(); } }, x.name || `Layer ${i}`)));
   const btn = (txt, fn, dis, title) => h('button', { type: 'button', class: 'btn sm', disabled: dis || busy, title, onclick: fn }, txt);
   return h('div', { class: 'kb-layerbar' }, tabs,
     h('div', { class: 'kb-tools' },
-      btn('Rename', async () => {
-        const name = prompt('Layer name', l.name); if (name == null) return;
-        run(async () => { await S.dev.renameLayer(l.id, name.slice(0, S.km.maxName || 20)); l.name = name.slice(0, S.km.maxName || 20); S.unsaved = true; });
-      }),
+      S.renaming ? renameBox(l) : btn('Rename', () => { S.renaming = true; render(); document.querySelector('.kb-rename')?.focus(); }),
       btn('◀', () => run(async () => { S.km = await S.dev.moveLayer(S.layer, S.layer - 1); S.layer--; S.unsaved = true; }), S.layer === 0, 'Move layer left'),
       btn('▶', () => run(async () => { S.km = await S.dev.moveLayer(S.layer, S.layer + 1); S.layer++; S.unsaved = true; }), S.layer >= n - 1, 'Move layer right'),
       btn('+ Layer', () => run(async () => { const r = await S.dev.addLayer(); S.km = await S.dev.keymap(); S.layer = r.index; S.unsaved = true; }), S.km.available < 1, S.km.available < 1 ? 'No free layer slots' : 'Add layer'),
@@ -124,6 +145,19 @@ function layerBar() {
         if (!(await confirmDialog({ title: `Remove layer ${l.name}?`, body: 'Its key bindings are dropped. Discard changes to undo before saving.', confirm: 'Remove', danger: true }))) return;
         run(async () => { await S.dev.removeLayer(S.layer); S.km = await S.dev.keymap(); S.layer = Math.min(S.layer, S.km.layers.length - 1); S.sel = null; S.unsaved = true; });
       }, n <= 1)));
+}
+
+function renameBox(l) {
+  const max = S.km.maxName || 20;
+  const inp = h('input', { class: 'kb-rename', maxlength: max, value: l.name, 'aria-label': 'Layer name' });
+  const done = (ok) => {
+    S.renaming = false; const name = inp.value.trim();
+    if (!ok || !name || name === l.name) return render();
+    run(async () => { await S.dev.renameLayer(l.id, name); l.name = name; S.unsaved = true; });
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+  setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  return h('span', { class: 'kb-renamebox' }, inp, h('button', { type: 'button', class: 'btn sm primary', onclick: () => done(true) }, 'OK'), h('button', { type: 'button', class: 'btn sm', onclick: () => done(false) }, 'Cancel'));
 }
 
 // ---- binding editor ----
@@ -141,7 +175,7 @@ function editor() {
   card.append(h('div', { class: 'grouplabel' }, 'Action'), bsel);
   const beh = S.beh.get(b.id);
   if (!beh) return card;
-  const si = matchSet(beh, b), set = beh.sets[si];
+  const si = matchSet(beh, b), set = beh.sets[si] || { p1: [], p2: [] };
   if (beh.sets.length > 1) {
     const vs = h('select', { class: 'select', 'aria-label': 'Variant', onchange: () => {
       const ns = beh.sets[Number(vs.value)], nb = { id: b.id, p1: 0, p2: 0 };
@@ -212,6 +246,24 @@ async function disconnect() { const t = S.t; S.dev = null; S.t = null; try { awa
 
 export function render() {
   if (!root) return;
+  try { draw(); } catch (e) {
+    console.error(e); root.textContent = '';
+    root.append(h('div', { class: 'notice lockbanner' }, 'Could not draw the keymap: ' + (e.message || e), h('button', { type: 'button', class: 'btn sm', onclick: () => { S.sel = null; render(); } }, 'Reset view')));
+  }
+}
+function unlockPanel() {
+  return h('div', { class: 'empty-card unlock' },
+    h('div', { class: 'unlock-ic', 'aria-hidden': 'true' }, '🔒'),
+    h('h2', null, 'Unlock the keyboard'),
+    h('p', null, 'The keyboard is connected but locked, so it will not show or accept key changes yet.'),
+    h('ol', { class: 'unlock-steps' },
+      h('li', null, 'Hold the ', h('kbd', null, 'MO L'), ' key on your left thumb cluster (LOWER layer).'),
+      h('li', null, 'While holding, press the key labelled ', h('kbd', null, 'Studio'), '.'),
+      h('li', null, 'Release. This page notices and loads your keymap by itself.')),
+    h('p', { class: 'muted small unlock-wait' }, h('i', { class: 'spin' }), 'Waiting for unlock…'),
+    h('div', { class: 'empty-actions' }, h('button', { type: 'button', class: 'btn', onclick: disconnect }, 'Disconnect')));
+}
+function draw() {
   root.textContent = '';
   if (!navigator.serial && !new URLSearchParams(location.search).has('demo')) {
     root.append(h('div', { class: 'empty-card' }, h('h2', null, 'Keymap editing needs Web Serial'), h('p', null, 'Use Chrome or Edge on desktop (https or http://localhost).')));
@@ -225,12 +277,16 @@ export function render() {
       h('div', { class: 'empty-actions' }, h('button', { type: 'button', class: 'btn primary lg', onclick: connect }, 'Connect serial port'))));
     return;
   }
-  if (S.busy || !S.km) { root.append(h('p', { class: 'muted', style: 'padding:24px' }, 'Reading keymap…')); return; }
+  if (S.busy && !S.km) { root.append(h('p', { class: 'muted', style: 'padding:24px' }, 'Reading keymap…')); return; }
+  if (!S.km) { root.append(unlockPanel()); return; }
   const kids = [head()];
-  if (S.locked) kids.push(h('div', { class: 'notice lockbanner' }, 'The keyboard is locked, so edits will be refused. Press the key labelled “Studio” (LOWER layer) to unlock.',
+  if (S.locked) kids.push(h('div', { class: 'notice lockbanner' }, 'Locked again: hold MO L and press the Studio key to keep editing.',
     h('button', { type: 'button', class: 'btn sm', onclick: () => run(async () => { S.locked = await S.dev.isLocked(); }) }, 'Check again')));
-  kids.push(h('section', { class: 'card' }, layerBar(), board()), editor());
+  kids.push(h('div', { class: 'kb-main' }, h('section', { class: 'card' }, layerBar(), board()), editor()));
   root.append(...kids);
 }
 
-export function initKeymap(el) { root = el; render(); }
+export function initKeymap(el) {
+  root = el; render();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sel != null && !e.target.closest?.('input,select,textarea')) { S.sel = null; render(); } });
+}

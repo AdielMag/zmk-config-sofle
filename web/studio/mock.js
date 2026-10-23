@@ -11,7 +11,9 @@ const BEH = [
   { id: 6, name: 'Bluetooth', sets: [{ p1: [{ name: 'Clear', kind: 'const', value: 0 }], p2: [] }, { p1: [{ name: 'Select', kind: 'const', value: 3 }], p2: [{ name: 'Profile', kind: 'range', min: 0, max: 4 }] }] },
 ];
 
-export function createMock() {
+export function createMock(lockedMs = 0) {
+  const t0 = Date.now(); const locked = () => Date.now() - t0 < lockedMs;
+  const E = () => Object.assign(new Error('locked'), { code: 1 });
   const row = (x0, y0, n, dx = 100) => Array.from({ length: n }, (_, i) => ({ x: x0 + i * dx, y: y0, w: 100, h: 100, r: 0, rx: 0, ry: 0 }));
   const keys = [];
   for (let r = 0; r < 4; r++) keys.push(...row(0, r * 100, 6), ...row(800, r * 100, 6));
@@ -23,8 +25,8 @@ export function createMock() {
   let km = { layers: [mkLayer('Base'), mkLayer('Lower')], available: 3, maxName: 20 }; void letters;
   const dev = {
     onClose() {}, onNotify() {},
-    deviceInfo: async () => ({ name: 'Demo Sofle' }), isLocked: async () => false,
-    behaviors: async () => new Map(BEH.map((b) => [b.id, b])),
+    deviceInfo: async () => ({ name: 'Demo Sofle' }), isLocked: async () => locked(),
+    behaviors: async () => { if (locked()) throw E(); return new Map(BEH.map((b) => [b.id, b])); },
     physicalLayout: async () => ({ name: 'Sofle', keys }),
     keymap: async () => JSON.parse(JSON.stringify(km)),
     unsaved: async () => false,
