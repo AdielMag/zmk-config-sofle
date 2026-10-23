@@ -42,8 +42,15 @@ h2 { font-size: var(--fs-md); font-weight: 650; letter-spacing: 0; display: inli
   padding: 10px max(var(--s5), env(safe-area-inset-right)) 10px max(var(--s5), env(safe-area-inset-left));
   background: rgba(13, 15, 20, .86); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 10px; }
-.logo { width: 22px; height: 22px; color: var(--accent); stroke-width: 2; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-title { display: flex; align-items: center; gap: 8px; }
+.brand-title h1 { font-size: 19px; font-weight: 750; letter-spacing: -0.025em; line-height: 1; margin: 0; }
+.brand-badge { font-size: 10px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; background: rgba(138, 180, 248, 0.12); color: var(--accent); border: 1px solid rgba(138, 180, 248, 0.25); }
+.logo { width: 28px; height: 28px; color: var(--accent); filter: drop-shadow(0 2px 8px rgba(138, 180, 248, 0.35)); transition: transform .2s var(--ease), filter .2s; }
+.brand:hover .logo { transform: scale(1.05); filter: drop-shadow(0 3px 12px rgba(138, 180, 248, 0.55)); }
+.viewtabs .tab { display: inline-flex; align-items: center; gap: 7px; }
+.viewtabs .tab .tab-ic { width: 14px; height: 14px; opacity: 0.75; transition: opacity .15s, transform .15s; }
+.viewtabs .tab[aria-selected="true"] .tab-ic { opacity: 1; transform: scale(1.1); color: var(--accent); }
 .status { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-2); }
 .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .status[data-state="on"] { color: var(--text); } .status[data-state="on"] .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(98, 212, 140, .18); }
