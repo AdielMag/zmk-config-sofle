@@ -3,6 +3,7 @@ import { LABELS, LAYER_NAMES } from './labels.js';
 import { POS2LED, LED_X, LED_Y, NO_LED, MIRROR } from './layout.js';
 import { $, h, icon, mountHelp, toast, confirmDialog, isPopOpen, clamp } from './ui.js';
 import { createPicker, ledCss } from './picker.js';
+import { initKeymap } from './keymap.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
@@ -55,8 +56,11 @@ function touched() {
   $('dirty').hidden = !S.dirty; $('btnSave').disabled = !S.dirty || !S.dev;
   $('btnUndo').disabled = !H.undo.length; $('btnRedo').disabled = !H.redo.length;
 }
+let VIEW = 'rgb', APP = false;
 function showView(app) {
-  $('empty').hidden = app; $('main').hidden = !app;
+  APP = app; const km = VIEW === 'keymap';
+  $('empty').hidden = km || app; $('main').hidden = km || !app; $('studio').hidden = !km;
+  document.body.classList.toggle('view-keymap', km);
   $('btnSave').hidden = !app; $('btnUndo').hidden = !app; $('btnRedo').hidden = !app; $('btnIntro').hidden = !app; $('btnConnect').hidden = true; // status pill already shows the connection
   $('dirty').hidden = !app || !S.dirty;
 }
@@ -815,6 +819,12 @@ async function boot() {
     return;
   }
   initUi(); renderAll(); showView(false);
+  initKeymap($('studio'));
+  if (params.get('view') === 'keymap') setTimeout(() => { document.querySelector('#viewTabs [data-view=keymap]').click(); if (DEMO) document.querySelector('#studio .btn.primary')?.click(); }, 0);
+  document.querySelectorAll('#viewTabs .tab').forEach((b) => { b.onclick = () => {
+    VIEW = b.dataset.view; showView(APP);
+    document.querySelectorAll('#viewTabs .tab').forEach((x) => x.setAttribute('aria-selected', x === b));
+  }; });
   if (DEMO) {
     document.title = 'Sofle RGB configurator (demo)';
     const { demoHid } = await import('./demo.js');

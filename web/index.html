@@ -35,7 +35,8 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
-  <div class="brand"><svg class="ic logo" aria-hidden="true"><use href="#i-logo"/></svg><h1>Sofle RGB</h1></div>
+  <div class="brand"><svg class="ic logo" aria-hidden="true"><use href="#i-logo"/></svg><h1>Sofle</h1></div>
+  <nav class="seg viewtabs" id="viewTabs" role="tablist" aria-label="Section"><button type="button" class="tab" role="tab" data-view="rgb" aria-selected="true">Lighting</button><button type="button" class="tab" role="tab" data-view="keymap" aria-selected="false">Keymap</button></nav>
   <span id="conn" class="status" data-state="off" role="status"><i class="dot" aria-hidden="true"></i><span id="connText">Not connected</span></span>
   <span id="dirty" class="pill-warn" hidden role="status">Unsaved changes</span>
   <span class="spacer"></span>
@@ -264,6 +265,8 @@
     </div>
   </div>
 </main>
+
+<section id="studio" class="studio" hidden aria-label="Keymap editor"></section>
 
 <div id="selftest" hidden></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>

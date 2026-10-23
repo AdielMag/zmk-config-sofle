@@ -13,6 +13,8 @@ assert.equal(P.checkConfigImage(img), null);
 assert.deepEqual(P.unpackConfig(img), cfg);
 assert.equal(img[44 + 59 * 4], 0x84);
 
+import { runStudioTests } from './studio/test.mjs';
+console.log(await runStudioTests());
 const results = await runAll();
 for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.ok ? '' : ' -> ' + r.error}`);
 assert.ok(results.every((r) => r.ok), 'self tests failed');
