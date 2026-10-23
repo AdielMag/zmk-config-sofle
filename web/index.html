@@ -128,20 +128,10 @@
         </section>
 
         <section class="card" id="layerCard" aria-labelledby="layerTitle">
-          <div class="card-head"><h2 id="layerTitle">Layer settings <span id="layerName" class="chip-name"></span></h2></div>
-          <div class="grouplabel">Keypress effect on this layer <span data-help="layerReact"></span></div>
-          <div class="chips" id="lReact" role="radiogroup" aria-label="Keypress effect on this layer"></div>
-          <p class="muted small hint" id="lReactHint"></p>
-          <div class="collapse" id="hlWrap"><div class="collapse-in">
-            <div class="switchrow">
-              <div><div class="lbl">Highlight colour <span data-help="highlight"></span></div><div class="muted small" id="hlHint"></div></div>
-              <button id="hlSwitch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Custom highlight colour"><i></i></button>
-            </div>
-            <div class="collapse" id="hlPickerWrap"><div class="collapse-in"><div id="hlPicker"></div></div></div>
-          </div></div>
-          <p class="muted small reason" id="hlReason" hidden></p>
-          <div class="divider"></div>
-          <div class="grouplabel">Layer tools <span data-help="layerTools"></span></div>
+          <div class="card-head">
+            <h2 id="layerTitle">Layer tools <span id="layerName" class="chip-name"></span></h2>
+            <span data-help="layerTools"></span>
+          </div>
           <div class="toolrow">
             <label class="muted small" for="copySrc">Copy keys from</label>
             <select id="copySrc" class="select"></select>
@@ -227,6 +217,17 @@
           <div class="grouplabel">Keypress effect <span data-help="react"></span></div>
           <div class="chips" id="gReact" role="radiogroup" aria-label="Keypress effect"></div>
           <p class="muted small hint" id="gReactHint"></p>
+
+          <div class="collapse" id="gHlWrap"><div class="collapse-in">
+            <div class="switchrow">
+              <div>
+                <div class="lbl">Highlight colour <span data-help="highlight"></span></div>
+                <div class="muted small" id="gHlHint">Custom flash colour for keystrokes. Off = automatic soft white tint.</div>
+              </div>
+              <button id="gHlSwitch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Custom highlight colour"><i></i></button>
+            </div>
+            <div class="collapse" id="gHlPickerWrap"><div class="collapse-in"><div id="gHlPicker"></div></div></div>
+          </div></div>
         </div>
       </section>
 

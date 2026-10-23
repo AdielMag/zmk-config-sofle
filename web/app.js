@@ -121,7 +121,7 @@ async function loadAll() {
   if (info.proto !== 1 || info.cfgVersion !== P.CFG_VERSION || info.cfgSize !== P.CFG_SIZE || info.layers !== 4 || info.positions !== 60)
     throw new P.ProtoError(`Firmware protocol mismatch (proto ${info.proto}, cfg v${info.cfgVersion}, ${info.cfgSize} B). This page supports proto 1 / cfg v2 / ${P.CFG_SIZE} B.`, 'version');
   S.info = info;
-  renderFw(); pickers.g.setMax(info.brtMax); pickers.k.setMax(info.brtMax); pickers.l.setMax(info.brtMax);
+  renderFw(); pickers.g.setMax(info.brtMax); pickers.k.setMax(info.brtMax); pickers.hl.setMax(info.brtMax);
   const img = await S.dev.readConfig(progress, info); progress(null);
   S.cfg = P.unpackConfig(img); S.savedSnap = snap();
   H.undo = []; H.redo = []; H.group = null; S.ready = true;
@@ -438,19 +438,8 @@ function renderKey() {
   setOpen($('keyPickerWrap'), common === 2 || (common === 4 && pk.val > 0));
   pickers.k.set(pk.hue, pk.sat, pk.val);
 }
-function effReact(l = S.cfg.layers[S.layer]) { return l.react === P.LAYER_REACT_INHERIT || l.react > 4 ? S.cfg.g.react : l.react; }
 function renderLayer() {
-  const l = S.cfg.layers[S.layer], eff = effReact(l);
   $('layerName').textContent = LAYER_NAMES[S.layer];
-  setRadios($('lReact'), l.react > 4 ? 255 : l.react);
-  $('lReactHint').textContent = l.react > 4 ? `Follows the Lighting setting (${P.REACTS[S.cfg.g.react]}). ${REACT_DESC[S.cfg.g.react]}` : REACT_DESC[l.react];
-  const hlOk = eff !== 0 && eff !== 4;
-  setOpen($('hlWrap'), hlOk); setSwitch($('hlSwitch'), l.val > 0);
-  setOpen($('hlPickerWrap'), hlOk && l.val > 0);
-  $('hlHint').textContent = l.val > 0 ? 'Pressed keys flash this colour.' : 'Automatic: a soft white tinted opposite to the base colour.';
-  const why = eff === 0 ? 'Keypress effects are off on this layer, so there is no highlight to colour.' : eff === 4 ? 'The Color effect picks its own hues, so no highlight colour is used.' : '';
-  $('hlReason').hidden = !why; $('hlReason').textContent = why;
-  pickers.l.set(l.hue, l.sat, l.val);
   const src = $('copySrc'), keep = src.value;
   src.textContent = ''; LAYER_NAMES.forEach((n, i) => { if (i !== S.layer) src.add(new Option(n, i)); });
   if (keep && keep !== String(S.layer)) src.value = keep;
@@ -527,6 +516,15 @@ function renderGlobal() {
   $('gSpeedO').textContent = g.speed;
   setRadios($('gReact'), g.react);
   $('gReactHint').textContent = REACT_DESC[g.react];
+
+  // Keypress effects and highlight are global across all layers
+  const canHighlight = g.react !== 0 && g.react !== 4; // Not OFF, not COLOR
+  const l0 = S.cfg.layers[0];
+  setOpen($('gHlWrap'), canHighlight);
+  setSwitch($('gHlSwitch'), l0.val > 0);
+  setOpen($('gHlPickerWrap'), canHighlight && l0.val > 0);
+  $('gHlHint').textContent = l0.val > 0 ? 'Pressed keys flash this colour across all layers.' : 'Automatic: soft white tinted opposite to the base colour.';
+  pickers.hl.set(l0.hue, l0.sat, l0.val);
 }
 function renderAll() { renderTabs(); paintBoard(); renderKey(); renderLayer(); renderGlobal(); updateSelInfo(); touched(); }
 
@@ -548,16 +546,14 @@ function editKeys(f, group) {
   renderKey(); if (group === undefined || f.mode !== undefined) { /* radios already refreshed */ }
   touched();
 }
-function editLayer(f, group) {
-  const l = S.cfg.layers[S.layer];
-  if (!Object.keys(f).some((k) => l[k] !== f[k])) return;
-  beginEdit(group || null); Object.assign(l, f); queueLayer(); renderLayer(); touched();
-}
-function editGlobal(f, group) {
-  const g = S.cfg.g, diff = {}; for (const k in f) if (g[k] !== f[k]) diff[k] = f[k];
-  if (!Object.keys(diff).length) return;
-  beginEdit(group || null); Object.assign(g, diff); queueGlobal(diff);
-  renderGlobal(); paintBoard(); renderLayer(); touched();
+function editGlobalHighlight(f, group) {
+  beginEdit(group || null);
+  for (let i = 0; i < P.NUM_LAYERS; i++) {
+    Object.assign(S.cfg.layers[i], f);
+  }
+  queueLayer();
+  renderGlobal();
+  touched();
 }
 function bulkKeys(mutate, msg) {
   beginEdit(null); for (let p = 0; p < P.NUM_POS; p++) mutate(S.cfg.keys[S.layer][p], p);
@@ -573,18 +569,21 @@ function initUi() {
   radios($('modes'), MODE_UI.map((m) => ({ v: m.m, label: m.n, desc: m.d })), (v) => editKeys({ mode: Number(v) }), 'radio');
   radios($('gEffect'), P.EFFECTS.map((n, i) => ({ v: i, label: n })), (v) => editGlobal({ effect: Number(v) }), 'chip');
   radios($('gReact'), P.REACTS.map((n, i) => ({ v: i, label: n })), (v) => editGlobal({ react: Number(v) }), 'chip');
-  radios($('lReact'), [{ v: 255, label: 'Global default' }, ...P.REACTS.map((n, i) => ({ v: i, label: n }))], (v) => editLayer({ react: Number(v) }), 'chip');
 
   pickers.k = createPicker({ max: 40, onInput: (c) => editKeys({ hue: c.h, sat: c.s, val: c.v }, 'kc' + S.layer) });
-  pickers.l = createPicker({ max: 40, onInput: (c) => editLayer({ hue: c.h, sat: c.s, val: c.v }, 'lc' + S.layer) });
   pickers.g = createPicker({ max: 40, showVal: false, getVal: () => S.cfg.g.val, onInput: (c) => editGlobal({ hue: c.h, sat: c.s }, 'gc') });
-  $('keyPicker').append(pickers.k.el); $('hlPicker').append(pickers.l.el); $('gPicker').append(pickers.g.el);
+  pickers.hl = createPicker({ max: 40, onInput: (c) => editGlobalHighlight({ hue: c.h, sat: c.s, val: c.v }, 'ghl') });
+  $('keyPicker').append(pickers.k.el); $('gPicker').append(pickers.g.el); $('gHlPicker').append(pickers.hl.el);
 
   // Master brightness & effect sliders
   $('gBrt').addEventListener('input', (e) => editGlobal({ val: Number(e.target.value) }, 'gBrt'));
   $('gRainbowSat').addEventListener('input', (e) => editGlobal({ sat: Number(e.target.value) }, 'rainbowSat'));
   $('gradHue').addEventListener('input', (e) => editGlobal({ hue: Number(e.target.value) }, 'gradHue'));
   $('gradSat').addEventListener('input', (e) => editGlobal({ sat: Number(e.target.value) }, 'gradSat'));
+  $('gHlSwitch').onclick = () => {
+    const on = $('gHlSwitch').getAttribute('aria-checked') === 'true';
+    editGlobalHighlight({ val: on ? 0 : brtMax() });
+  };
 
   const gp = $('gradPresets');
   GRADIENT_PRESETS.forEach((p) => {
@@ -601,7 +600,6 @@ function initUi() {
   });
 
   $('keyCustom').onclick = () => { const on = $('keyCustom').getAttribute('aria-checked') === 'true'; editKeys({ val: on ? 0 : brtMax() }); };
-  $('hlSwitch').onclick = () => { const on = $('hlSwitch').getAttribute('aria-checked') === 'true'; editLayer({ val: on ? 0 : brtMax() }); };
   $('gOn').onclick = () => editGlobal({ on: S.cfg.g.on ? 0 : 1 });
   $('gSpeed').addEventListener('input', () => { $('gSpeedO').textContent = $('gSpeed').value; editGlobal({ speed: Number($('gSpeed').value) }, 'gspeed'); });
 

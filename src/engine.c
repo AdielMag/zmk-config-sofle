@@ -106,11 +106,9 @@ static uint8_t top_layer(void) {
 
 uint8_t rgbpk_engine_top_layer(void) { return top_layer(); }
 
-/* Effective keypress effect: highest active layer's override, else the global one. */
+/* Effective keypress effect: always global across all layers. */
 static uint8_t eff_react(void) {
-    uint8_t r = rgbpk_cfg.layer[top_layer()].react;
-
-    return r < RGBPK_REACT_NUMBER ? r : G.react;
+    return G.react;
 }
 
 /* Per-layer key colours over the base effect. Returns the mask of LEDs excluded from keypress
@@ -206,9 +204,9 @@ static void render(struct k_work *work) {
         if (eff_react() == RGBPK_REACT_OFF) {
             rgbpk_reactive_clear(); /* lets busy() drop back to the slow frame rate */
         } else {
-            /* highlight: the layer's colour if set, else near-white tinted with the complement
+            /* highlight: global highlight colour if set, else near-white tinted with the complement
              * of the base hue; full value */
-            const struct rgbpk_layer_cfg *lc = &rgbpk_cfg.layer[top_layer()];
+            const struct rgbpk_layer_cfg *lc = &rgbpk_cfg.layer[0];
             struct led_rgb hi;
 
             if (lc->val > 0) {
