@@ -546,6 +546,12 @@ function editKeys(f, group) {
   renderKey(); if (group === undefined || f.mode !== undefined) { /* radios already refreshed */ }
   touched();
 }
+function editGlobal(f, group) {
+  const g = S.cfg.g, diff = {}; for (const k in f) if (g[k] !== f[k]) diff[k] = f[k];
+  if (!Object.keys(diff).length) return;
+  beginEdit(group || null); Object.assign(g, diff); queueGlobal(diff);
+  renderGlobal(); paintBoard(); renderLayer(); touched();
+}
 function editGlobalHighlight(f, group) {
   beginEdit(group || null);
   for (let i = 0; i < P.NUM_LAYERS; i++) {
