@@ -75,3 +75,7 @@ config RGBPK_SPLIT_SYNC
       its defaults until the first sync arrives.
 
 endif # RGBPK
+
+config SOFLE_PERIPHERAL_CHARGING_FLAG
+    bool "Peripheral reports USB power (charging) to the central as battery level 1"
+    default y if ZMK_SPLIT && !ZMK_SPLIT_ROLE_CENTRAL && BT_BAS && SOC_NRF52840
