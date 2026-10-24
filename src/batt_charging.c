@@ -38,25 +38,23 @@ static uint8_t encode(uint8_t level) {
 
 int __wrap_bt_bas_set_battery_level(uint8_t level) { return __real_bt_bas_set_battery_level(encode(level)); }
 
-static bool last_vbus;
-
 static void poll_cb(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(poll_work, poll_cb);
 
+// Enforce the encoded value every tick, not only on VBUS edges: ZMK only calls the (wrapped)
+// setter when the level changes, and BAS starts at 100, so a half booting on USB at 100 %
+// would otherwise never send the flag. On unplug the level is the last (high, charger-held)
+// sample until ZMK's next battery sample corrects it.
 static void poll_cb(struct k_work *work) {
-    bool vbus = vbus_present();
-    if (vbus != last_vbus) {
-        last_vbus = vbus;
-        LOG_DBG("VBUS %s", vbus ? "present" : "gone");
-        // on unplug this is the last sample (taken while charging, reads high); ZMK's next
-        // battery sample (CONFIG_ZMK_BATTERY_REPORT_INTERVAL) corrects it
-        __real_bt_bas_set_battery_level(encode(zmk_battery_state_of_charge()));
+    uint8_t enc = encode(zmk_battery_state_of_charge());
+    if (bt_bas_get_battery_level() != enc) {
+        LOG_DBG("BAS %d -> %d (VBUS %d)", bt_bas_get_battery_level(), enc, vbus_present());
+        __real_bt_bas_set_battery_level(enc);
     }
     k_work_reschedule(&poll_work, K_MSEC(POLL_MS));
 }
 
 static int batt_chg_init(void) {
-    last_vbus = vbus_present();
     k_work_reschedule(&poll_work, K_MSEC(POLL_MS));
     return 0;
 }
