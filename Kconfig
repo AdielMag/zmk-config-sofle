@@ -76,6 +76,10 @@ config RGBPK_SPLIT_SYNC
 
 endif # RGBPK
 
+config SOFLE_BATT_FIX
+    bool "Fresh battery level after USB unplug (+ right-half charging flag)"
+    default y if ZMK_BATTERY_REPORTING && SOC_NRF52840
+
 config SOFLE_PERIPHERAL_CHARGING_FLAG
     bool "Peripheral reports USB power (charging) to the central as battery level 1"
-    default y if ZMK_SPLIT && !ZMK_SPLIT_ROLE_CENTRAL && BT_BAS && SOC_NRF52840
+    default y if SOFLE_BATT_FIX && ZMK_SPLIT && !ZMK_SPLIT_ROLE_CENTRAL && BT_BAS
