@@ -91,7 +91,17 @@ uint8_t rgbpk_engine_flags(void) {
            (walking ? RGBPK_STATE_WALKING : 0);
 }
 
-static bool is_active(void) { return !idle_blank && (G.on || walking); }
+/* Idle is read from ZMK's live activity state, not only from the cached event flag: if an
+ * ACTIVE event is ever missed or arrives out of order, the next keypress still relights. */
+static bool is_idle(void) {
+#if IS_ENABLED(CONFIG_RGBPK_IDLE_OFF)
+    return zmk_activity_get_state() != ZMK_ACTIVITY_ACTIVE;
+#else
+    return false;
+#endif
+}
+
+static bool is_active(void) { return !is_idle() && (G.on || walking); }
 
 static uint8_t top_layer(void) {
     uint32_t m = layer_mask;
@@ -165,12 +175,17 @@ static void write_black(void) {
 }
 
 static void render(struct k_work *work) {
+    idle_blank = is_idle();
     if (!is_active()) {
         if (lit) {
             write_black();
             lit = false;
+            LOG_INF("rgbpk: render stop (on=%d idle=%d)", G.on, idle_blank);
         }
         return; /* loop stops; kick() restarts it */
+    }
+    if (!lit) {
+        LOG_INF("rgbpk: render start");
     }
 
     uint32_t now = k_uptime_get_32();
@@ -348,6 +363,18 @@ int rgbpk_cycle_react(void) {
 /* ---- events ---- */
 
 static void on_key(uint32_t position, bool pressed) {
+    if (pressed && strip && is_active()) {
+        /* safety net: LEDs should be on but the render loop is stopped or stuck -> restart it */
+        if (!lit && !k_work_delayable_busy_get(&render_work)) {
+            LOG_WRN("rgbpk: dark while active, restarting render");
+            rgbpk_effects_reset();
+            kick();
+        } else if (k_uptime_get_32() - last_frame > 1000) {
+            LOG_ERR("rgbpk: render stalled %u ms (lowprio queue blocked?)",
+                    k_uptime_get_32() - last_frame);
+            kick();
+        }
+    }
     if (position >= RGBPK_NUM_POS) {
         return;
     }
@@ -391,6 +418,7 @@ static int rgbpk_event_listener(const zmk_event_t *eh) {
     const struct zmk_activity_state_changed *ae = as_zmk_activity_state_changed(eh);
     if (ae) {
         idle_blank = (ae->state != ZMK_ACTIVITY_ACTIVE);
+        LOG_INF("rgbpk: activity %d (live %d)", ae->state, zmk_activity_get_state());
         if (idle_blank) {
             rgbpk_reactive_clear();
         } else {
