@@ -1,0 +1,60 @@
+/*
+ * Azoteq TPS65 (IQS550, I2C 0x74) on the right half.
+ * Wiring (sofle-keyboard-build/docs/trackpad/TPS65_GUIDE.md):
+ *   OLED header GND/VCC/SCL/SDA -> TPS65 GND/VDDHI/SCL/SDA (pro_micro_i2c: SDA P0.17, SCL P0.20)
+ *   empty right-encoder footprint: pad A -> RDY, pad B -> NRST
+ * Applied after sofle_right.overlay (listed after it in build.yaml), so the disables below stick.
+ */
+#include <dt-bindings/gpio/gpio.h>
+
+/* Meter-confirm these; if the driver times out at reset, swap the two numbers. */
+#define TP_RDY_PIN 20 /* encoder pad A (white wire) */
+#define TP_RST_PIN 21 /* encoder pad B (blue wire)  */
+
+/* The encoder pins are reused for RDY/NRST, and no OLED is fitted on the right. */
+&right_encoder {
+    status = "disabled";
+};
+
+&oled {
+    status = "disabled";
+};
+
+&pro_micro_i2c {
+    status = "okay";
+
+    tps65: trackpad@74 {
+        compatible = "azoteq,tps43";
+        reg = <0x74>;
+        status = "okay";
+
+        rdy-gpios = <&pro_micro TP_RDY_PIN GPIO_ACTIVE_HIGH>;
+        rst-gpios = <&pro_micro TP_RST_PIN GPIO_ACTIVE_HIGH>; /* driver drives 0 then 1 = low reset pulse */
+
+        enable-power-management;
+
+        sensitivity = <100>;
+        scroll-sensitivity = <50>;
+
+        single-tap;      /* tap = left click */
+        two-finger-tap;  /* two-finger tap = right click */
+        press-and-hold;  /* hold = drag */
+        scroll;          /* two-finger scroll */
+        /* swipes/zoom left out: ZMK v0.3's input listener drops those event codes. */
+
+        /* Orientation - set during bring-up: switch-xy; invert-x; invert-y; invert-scroll-y; */
+    };
+};
+
+/ {
+    split_inputs {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        tps65_split: tps65_split@0 {
+            compatible = "zmk,input-split";
+            reg = <0>;
+            device = <&tps65>;
+        };
+    };
+};

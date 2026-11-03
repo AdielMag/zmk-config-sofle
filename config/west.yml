@@ -6,6 +6,8 @@ manifest:
       url-base: https://github.com/zmkfirmware
     - name: adielmag
       url-base: https://github.com/AdielMag
+    - name: beekeeb
+      url-base: https://github.com/beekeeb
     # Additional modules containing boards/shields/custom code can be listed here as well
     # See https://docs.zephyrproject.org/3.2.0/develop/west/manifest.html#projects
   projects:
@@ -19,5 +21,9 @@ manifest:
     - name: zmk-nice-oled
       remote: adielmag
       revision: main
+    # Azoteq IQS5xx trackpad driver (TPS65 on the right half), pinned
+    - name: zmk_driver_azoteq
+      remote: beekeeb
+      revision: 52fcfe5026c9f74d611d05b2084548e046a7e274
   self:
     path: config

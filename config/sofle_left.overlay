@@ -1,0 +1,21 @@
+/*
+ * Central side of the right-half TPS65 trackpad: receive its input over the split link
+ * (reg must match boards/shields/sofle_trackpad/sofle_trackpad.overlay) and send it to the host.
+ * Do not add a config/sofle.overlay - it would shadow this file.
+ */
+/ {
+    split_inputs {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        tps65_split: tps65_split@0 {
+            compatible = "zmk,input-split";
+            reg = <0>;
+        };
+    };
+
+    tps65_listener: tps65_listener {
+        compatible = "zmk,input-listener";
+        device = <&tps65_split>;
+    };
+};
