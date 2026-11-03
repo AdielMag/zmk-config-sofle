@@ -8,8 +8,8 @@
 #include <dt-bindings/gpio/gpio.h>
 
 /* Meter-confirm these; if the driver times out at reset, swap the two numbers. */
-#define TP_RDY_PIN 20 /* encoder pad A (white wire) */
-#define TP_RST_PIN 21 /* encoder pad B (blue wire)  */
+#define TP_RDY_PIN 21 /* encoder pad, white wire -> P0.31 (metered) */
+#define TP_RST_PIN 20 /* encoder pad, blue wire  -> P0.29 */
 
 /* The encoder pins are reused for RDY/NRST, and no OLED is fitted on the right. */
 &right_encoder {
