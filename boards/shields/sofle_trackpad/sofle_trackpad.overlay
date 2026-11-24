@@ -42,8 +42,10 @@
         scroll;          /* two-finger scroll */
         /* swipes/zoom left out: ZMK v0.3's input listener drops those event codes. */
 
-        invert-y;        /* tested: finger up moved the cursor down */
-        /* Other orientation flags if needed: switch-xy; invert-x; invert-scroll-x; invert-scroll-y; */
+        invert-x;        /* both cursor axes flipped vs. the previous build (was: invert-y only) */
+        invert-scroll-x;
+        invert-scroll-y;
+        /* Other orientation flags if needed: switch-xy; invert-y */
     };
 };
 
