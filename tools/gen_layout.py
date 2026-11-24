@@ -51,6 +51,20 @@ HUE = [98, 0, 0, 0, 0, 49, 49, 49, 49, 147, 196, 98, 98, 98, 98, 147, 147, 147,
 
 NUM_POS = 60
 
+# Walk test on the real board: a key lit the LED of the vertically mirrored row (top <-> bottom,
+# on both halves). Flip rows 0<->3 and 1<->2 within every column of the 4x6 main block. Thumb row untouched.
+FLIP_MAIN_ROWS = True
+
+
+def flip_rows(m, y, cols):
+    """cols: per column, the 4 key positions top->bottom. Mirrors pos2led and the LED y coordinates."""
+    for col in cols:
+        olds = [m[p] for p in col]
+        ys = [y[l] for l in olds]
+        for i, p in enumerate(col):
+            m[p] = olds[3 - i]
+            y[olds[3 - i]] = ys[i]
+
 
 def grab(src, name):
     m = re.search(r"^%s\s*=\s*(\{.*?\}|\[.*?\])" % name, src, re.S | re.M)
@@ -85,6 +99,13 @@ def main():
     for led, n in enumerate(chain):
         pos2led[SW_TO_POS[n]] = led
 
+    xy = [list(p) for p in xy]
+    yl = [p[1] for p in xy]
+    if FLIP_MAIN_ROWS:
+        flip_rows(pos2led, yl, [[12 * r + c for r in range(3)] + [36 + c] for c in range(6)])
+        for i in range(len(xy)):
+            xy[i][1] = yl[i]
+
     print("pos  sw  legend  led   x   y")
     for led, n in enumerate(chain):
         print("%3d  %2d  %-6s  %3d  %3d %3d" % (SW_TO_POS[n], n, leg[n], led, xy[led][0], xy[led][1]))
@@ -96,6 +117,10 @@ def main():
     for led, n in enumerate(chain):
         assert pos2led_r[right_pos(n)] == 255
         pos2led_r[right_pos(n)] = led
+    if FLIP_MAIN_ROWS:
+        yr = [p[1] for p in xy]
+        flip_rows(pos2led_r, yr, [[12 * r + 6 + j for r in range(3)] + [44 + j] for j in range(6)])
+        xy = [(p[0], yr[i]) for i, p in enumerate(xy)]
     xy_r = [(255 - x, y) for x, y in xy]
     hue_r = [right_hue(h) for h in HUE]
 
