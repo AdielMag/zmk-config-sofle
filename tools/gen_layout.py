@@ -51,6 +51,18 @@ HUE = [98, 0, 0, 0, 0, 49, 49, 49, 49, 147, 196, 98, 98, 98, 98, 147, 147, 147,
 
 NUM_POS = 60
 
+# Walk test on the real board: only the TOP and BOTTOM rows of the 4x6 block light each other's LED
+# (middle rows are right). Swap rows 0 <-> 3 in every column, on both halves; thumb row untouched.
+SWAP_TOP_BOTTOM = True
+
+
+def swap_tb(m, y, cols):
+    """cols: per column (top_pos, bottom_pos). Swaps pos2led and the LED y so effects follow."""
+    for top, bot in cols:
+        lt, lb = m[top], m[bot]
+        m[top], m[bot] = lb, lt
+        y[lt], y[lb] = y[lb], y[lt]
+
 
 def grab(src, name):
     m = re.search(r"^%s\s*=\s*(\{.*?\}|\[.*?\])" % name, src, re.S | re.M)
@@ -85,6 +97,13 @@ def main():
     for led, n in enumerate(chain):
         pos2led[SW_TO_POS[n]] = led
 
+    xy = [list(p) for p in xy]
+    yl = [p[1] for p in xy]
+    if SWAP_TOP_BOTTOM:
+        swap_tb(pos2led, yl, [(c, 36 + c) for c in range(6)])
+        for i in range(len(xy)):
+            xy[i][1] = yl[i]
+
     print("pos  sw  legend  led   x   y")
     for led, n in enumerate(chain):
         print("%3d  %2d  %-6s  %3d  %3d %3d" % (SW_TO_POS[n], n, leg[n], led, xy[led][0], xy[led][1]))
@@ -96,6 +115,10 @@ def main():
     for led, n in enumerate(chain):
         assert pos2led_r[right_pos(n)] == 255
         pos2led_r[right_pos(n)] = led
+    if SWAP_TOP_BOTTOM:
+        yr = [p[1] for p in xy]
+        swap_tb(pos2led_r, yr, [(6 + j, 44 + j) for j in range(6)])
+        xy = [(p[0], yr[i]) for i, p in enumerate(xy)]
     xy_r = [(255 - x, y) for x, y in xy]
     hue_r = [right_hue(h) for h in HUE]
 
