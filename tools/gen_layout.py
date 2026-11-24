@@ -51,9 +51,12 @@ HUE = [98, 0, 0, 0, 0, 49, 49, 49, 49, 147, 196, 98, 98, 98, 98, 147, 147, 147,
 
 NUM_POS = 60
 
-# Walk test on the real board: only the TOP and BOTTOM rows of the 4x6 block light each other's LED
-# (middle rows are right). Swap rows 0 <-> 3 in every column, on both halves; thumb row untouched.
+# On the real board only the keys T and B light each other's LED (R, V, G ... are right); on the
+# right half the mirrored Y and N. Swap just those two LEDs (and their y, so effects follow).
+# left: T = position 17, B = position 41; right: Y = position 18, N = position 44.
 SWAP_TOP_BOTTOM = True
+SWAP_LEFT = [(17, 41)]
+SWAP_RIGHT = [(18, 44)]
 
 
 def swap_tb(m, y, cols):
@@ -100,7 +103,7 @@ def main():
     xy = [list(p) for p in xy]
     yl = [p[1] for p in xy]
     if SWAP_TOP_BOTTOM:
-        swap_tb(pos2led, yl, [(c, 36 + c) for c in range(6)])
+        swap_tb(pos2led, yl, SWAP_LEFT)
         for i in range(len(xy)):
             xy[i][1] = yl[i]
 
@@ -117,7 +120,7 @@ def main():
         pos2led_r[right_pos(n)] = led
     if SWAP_TOP_BOTTOM:
         yr = [p[1] for p in xy]
-        swap_tb(pos2led_r, yr, [(6 + j, 44 + j) for j in range(6)])
+        swap_tb(pos2led_r, yr, SWAP_RIGHT)
         xy = [(p[0], yr[i]) for i, p in enumerate(xy)]
     xy_r = [(255 - x, y) for x, y in xy]
     hue_r = [right_hue(h) for h in HUE]
