@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Generate include/rgbpk/layout_sofle.h (left + right half) from multimeter-guide/render_leds.py.
+
+Parses SW / LEG / CHAIN textually (no matplotlib import).
+Usage: python tools/gen_layout.py [path/to/render_leds.py]
+"""
+import ast
+import math
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+DEFAULT_SRC = os.path.join(ROOT, "docs", "multimeter-guide", "render_leds.py")
+OUT = os.path.join(ROOT, "include", "rgbpk", "layout_sofle.h")
+
+# KiCad switch ref -> ZMK key position, from app/boards/shields/sofle/sofle.dtsi
+# (matrix transform: rows 0-2 = 12 positions, row 3 = 14 incl. encoder pushes, thumb row = 10).
+# SW25 = left encoder push (position 42), has no LED.
+SW_TO_POS = {}
+for row in range(4):
+    for col in range(6):  # left half, outer column first: SW(6*(row+1)-col)
+        SW_TO_POS[6 * (row + 1) - col] = row * 12 + col
+SW_TO_POS[25] = 42
+for i, sw in enumerate([30, 29, 28, 27, 26]):  # thumb row, outer -> inner
+    SW_TO_POS[sw] = 50 + i
+
+# Right half (ASSUMED, confirm with the walk test when soldered): the LED chain is mirrored, i.e.
+# right LED i sits under the SAME switch ref as left LED i. Right positions (sofle.dtsi map order):
+# rows 0-2: 12*r + 6 + (j-1) with j = SW - 6*r (SW1 = inner column); row 3: SW19..SW24 -> 44..49;
+# SW25 (right encoder push) = 43, no LED; thumbs SW26..SW30 (inner -> outer) -> 55..59.
+def right_pos(n):
+    if n <= 18:
+        r = (n - 1) // 6
+        return 12 * r + 6 + (n - 6 * r - 1)
+    if n <= 24:
+        return 44 + (n - 19)
+    return 55 + (n - 26)
+
+
+# Swirl hue continues across the halves by absolute column: left column k (0 outer .. 5 inner) has
+# hue 49*k, so the mirrored right column (absolute column 11-k) has 49*(11-k) = 539 - 49*k.
+def right_hue(h):
+    return (539 - h) % 360
+
+
+# swirl hue per LED, first 29 entries of the old fork table (swirl_sofle_hue)
+HUE = [98, 0, 0, 0, 0, 49, 49, 49, 49, 147, 196, 98, 98, 98, 98, 147, 147, 147,
+       147, 252, 306, 196, 196, 196, 196, 245, 245, 245, 245]
+
+NUM_POS = 60
+
+# On the real board only the keys T and B light each other's LED (R, V, G ... are right); on the
+# right half the mirrored Y and N. Swap just those two LEDs (and their y, so effects follow).
+# left: T = position 17, B = position 41; right: Y = position 18, N = position 44.
+SWAP_TOP_BOTTOM = True
+SWAP_LEFT = [(17, 41)]
+SWAP_RIGHT = [(18, 44)]
+
+
+def swap_tb(m, y, cols):
+    """cols: per column (top_pos, bottom_pos). Swaps pos2led and the LED y so effects follow."""
+    for top, bot in cols:
+        lt, lb = m[top], m[bot]
+        m[top], m[bot] = lb, lt
+        y[lt], y[lb] = y[lb], y[lt]
+
+
+def grab(src, name):
+    m = re.search(r"^%s\s*=\s*(\{.*?\}|\[.*?\])" % name, src, re.S | re.M)
+    if not m:
+        sys.exit("cannot find %s" % name)
+    return ast.literal_eval(m.group(1))
+
+
+def local(fx, fy, rot, px, py):  # same as render_leds.local
+    t = math.radians(rot)
+    return fx + px * math.cos(t) + py * math.sin(t), fy - px * math.sin(t) + py * math.cos(t)
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SRC
+    src = open(path, encoding="utf-8").read()
+    sw, leg, chain = grab(src, "SW"), grab(src, "LEG"), grab(src, "CHAIN")
+    assert len(chain) == 29 == len(HUE)
+
+    # LED position in KiCad mm; mirror X so the outer column is on the left (top view)
+    pts = []
+    for n in chain:
+        x, y, r = sw[n]
+        lx, ly = local(x, y, r, 0, 5.5)
+        pts.append((-lx, ly))
+    minx, maxx = min(p[0] for p in pts), max(p[0] for p in pts)
+    miny, maxy = min(p[1] for p in pts), max(p[1] for p in pts)
+    scale = 255.0 / max(maxx - minx, maxy - miny)
+    xy = [(round((px - minx) * scale), round((py - miny) * scale)) for px, py in pts]
+
+    pos2led = [255] * NUM_POS
+    for led, n in enumerate(chain):
+        pos2led[SW_TO_POS[n]] = led
+
+    xy = [list(p) for p in xy]
+    yl = [p[1] for p in xy]
+    if SWAP_TOP_BOTTOM:
+        swap_tb(pos2led, yl, SWAP_LEFT)
+        for i in range(len(xy)):
+            xy[i][1] = yl[i]
+
+    print("pos  sw  legend  led   x   y")
+    for led, n in enumerate(chain):
+        print("%3d  %2d  %-6s  %3d  %3d %3d" % (SW_TO_POS[n], n, leg[n], led, xy[led][0], xy[led][1]))
+    print("SW25 (pos 42, encoder): no LED")
+
+    # right half: same switch refs, mirrored; x measured from the inner edge (x to the right means
+    # outer column right), so x_right = 255 - x_left. y unchanged.
+    pos2led_r = [255] * NUM_POS
+    for led, n in enumerate(chain):
+        assert pos2led_r[right_pos(n)] == 255
+        pos2led_r[right_pos(n)] = led
+    if SWAP_TOP_BOTTOM:
+        yr = [p[1] for p in xy]
+        swap_tb(pos2led_r, yr, SWAP_RIGHT)
+        xy = [(p[0], yr[i]) for i, p in enumerate(xy)]
+    xy_r = [(255 - x, y) for x, y in xy]
+    hue_r = [right_hue(h) for h in HUE]
+
+    o = []
+    o.append("/* GENERATED by tools/gen_layout.py from multimeter-guide/render_leds.py. Do not edit. */")
+    o.append("#pragma once")
+    o.append("#include <stdint.h>")
+    o.append("")
+    o.append("#define RGBPK_NUM_LEDS %d" % len(chain))
+    o.append("#define RGBPK_NUM_POS %d" % NUM_POS)
+    o.append("#define RGBPK_NO_LED 255")
+    o.append("")
+    o.append("/* LED order by KiCad switch ref: %s */" % ", ".join(map(str, chain)))
+    o.append("")
+    def arr(name, vals, typ="uint8_t"):
+        return "static const %s %s[%d] = {%s};" % (typ, name, len(vals), ", ".join(map(str, vals)))
+
+    def posmap(name, m):
+        o.append("static const uint8_t %s[RGBPK_NUM_POS] = {" % name)
+        for i in range(0, NUM_POS, 12):
+            o.append("    " + ", ".join("%3d" % v for v in m[i:i + 12]) + ",")
+        o.append("};")
+
+    o.append("/* ---- left half ---- */")
+    o.append("/* key position -> LED index, 255 = no LED */")
+    posmap("rgbpk_pos2led_left", pos2led)
+    o.append("")
+    o.append("/* LED position, 0..255, x to the right (outer column left), y down */")
+    o.append(arr("rgbpk_led_x_left", [p[0] for p in xy]))
+    o.append(arr("rgbpk_led_y_left", [p[1] for p in xy]))
+    o.append("")
+    o.append("/* swirl hue per LED (column based): 0 outer col, 49 1QAZ, 98 2WSX+GUI, 147 3EDC+Alt,")
+    o.append(" * 196 4RFV+Ctrl, 245 5TGB, 252 Lower, 306 Enter */")
+    o.append(arr("rgbpk_led_hue_left", HUE, "uint16_t"))
+    o.append("")
+    o.append("/* ---- right half (ASSUMED mirrored LED order; confirm with the walk test) ---- */")
+    o.append("/* same switch refs as the left LEDs; x measured from the inner edge, outer column right;")
+    o.append(" * hue = (539 - left hue) % 360 so the swirl continues across both halves */")
+    posmap("rgbpk_pos2led_right", pos2led_r)
+    o.append("")
+    o.append(arr("rgbpk_led_x_right", [p[0] for p in xy_r]))
+    o.append(arr("rgbpk_led_y_right", [p[1] for p in xy_r]))
+    o.append(arr("rgbpk_led_hue_right", hue_r, "uint16_t"))
+    o.append("")
+    o.append("/* The engine instance of this build uses the map of its own half: peripheral = right. */")
+    o.append("#if defined(CONFIG_ZMK_SPLIT) && !defined(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)")
+    for n in ("pos2led", "led_x", "led_y", "led_hue"):
+        o.append("#define rgbpk_%s rgbpk_%s_right" % (n, n))
+    o.append("#else")
+    for n in ("pos2led", "led_x", "led_y", "led_hue"):
+        o.append("#define rgbpk_%s rgbpk_%s_left" % (n, n))
+    o.append("#endif")
+    o.append("")
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(o))
+    print("wrote", OUT)
+
+
+if __name__ == "__main__":
+    main()

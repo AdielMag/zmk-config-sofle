@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: MIT */
+
+#include <dt-bindings/zmk/rgb.h>
+#include <dt-bindings/zmk/rgbpk.h>
+
+/ {
+    behaviors {
+        /* Takes the same params as &rgb_ug (RGB_TOG, RGB_EFF, ...) plus RGBPK_WALK / RGBPK_REACT. */
+        rgbpk: rgbpk {
+            compatible = "zmk,behavior-rgbpk";
+            #binding-cells = <2>;
+            display-name = "Key RGB";
+        };
+    };
+};

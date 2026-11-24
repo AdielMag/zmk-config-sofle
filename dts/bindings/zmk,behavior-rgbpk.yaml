@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+
+description: Per-key RGB engine (rgbpk) action
+
+compatible: "zmk,behavior-rgbpk"
+
+include: two_param.yaml

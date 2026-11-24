@@ -1,0 +1,85 @@
+# Per-key RGB engine for the Sofle. Replaces ZMK's rgb_underglow.
+
+config RGBPK
+    bool "Per-key RGB LED engine (rgbpk)"
+    default n
+    select LED_STRIP
+    select SPI
+    select ZMK_LOW_PRIORITY_WORK_QUEUE
+
+if RGBPK
+
+config RGBPK_BRT_START
+    int "Start brightness (percent)"
+    range 0 100
+    default 20
+
+config RGBPK_BRT_MAX
+    int "Hard brightness cap (percent): the brightness value never exceeds this"
+    range 1 100
+    default 40
+
+config RGBPK_FPS
+    int "Render frames per second while LEDs are on"
+    range 5 60
+    default 30
+
+config RGBPK_IDLE_OFF
+    bool "Blank LEDs when the keyboard goes idle/sleeps, resume on activity"
+    default y
+
+config RGBPK_ON_START
+    bool "LEDs on at start"
+    default y
+
+config RGBPK_EFF_START
+    int "Start effect (0 solid, 1 breathe, 2 spectrum, 3 swirl, 4 wave, 5 radial, 6 gradient, 7 starlight)"
+    range 0 7
+    default 3
+
+config RGBPK_SPD_START
+    int "Start animation speed"
+    range 1 5
+    default 3
+
+config RGBPK_HUE_START
+    int "Start hue (degrees)"
+    range 0 359
+    default 0
+
+config RGBPK_SAT_START
+    int "Start saturation (percent)"
+    range 0 100
+    default 100
+
+config RGBPK_REACT_START
+    int "Start keypress effect (0 off, 1 fade, 2 ripple, 3 held, 4 color)"
+    range 0 4
+    default 1
+
+config RGBPK_HID
+    bool "Web configurator protocol over the zmk-nice-oled raw HID interface"
+    default y
+    depends on NICE_OLED_WIDGET_RAW_HID_DRIVER && (!ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL)
+    help
+      Handles raw HID reports starting with 0x52 (see docs/PROTOCOL.md). Needs the
+      zmk-nice-oled raw_hid events; builds without it (right half, no nice_oled) skip it.
+
+config RGBPK_SPLIT_SYNC
+    bool "Central -> peripheral sync of layer, settings and key table (split builds)"
+    default y
+    depends on ZMK_SPLIT && ZMK_SPLIT_BLE
+    help
+      The central pushes state to the other half through zmk_split_central_invoke_behavior using
+      reserved &rgbpk parameters (see docs/PROTOCOL.md, "Split sync"). The peripheral works with
+      its defaults until the first sync arrives.
+
+endif # RGBPK
+
+config SOFLE_BATT_FIX
+    bool "Fresh battery level after USB unplug (+ right-half charging flag)"
+    default y if ZMK_BATTERY_REPORTING && SOC_NRF52840
+
+config SOFLE_PERIPHERAL_CHARGING_FLAG
+    bool "Peripheral reports USB power (charging) to the central as battery level 1"
+    default y if SOFLE_BATT_FIX && ZMK_SPLIT && !ZMK_SPLIT_ROLE_CENTRAL && BT_BAS
