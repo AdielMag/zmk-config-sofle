@@ -279,7 +279,8 @@ void rgbpk_effects_render(const struct rgbpk_params *p, uint32_t dt_ms, struct l
                     star_hue[i] = (uint16_t)((rand8() * 360) / 256);
                     star_sat[i] = p->sat ? p->sat : 100;
                 } else if (p->fx.star_mode == 2) {
-                    uint8_t r = (uint8_t)rand8();
+                    /* colour follows the keyboard-wide gradient position, so both halves agree */
+                    uint8_t r = project_coord(board_x(rgbpk_led_x[i]), rgbpk_led_y[i], p->fx.angle);
                     star_hue[i] = lerp_hue(p->hue, hue2, r);
                     star_sat[i] = (uint8_t)(p->sat + ((int32_t)sat2 - (int32_t)p->sat) * (int32_t)r / 255);
                 } else {
