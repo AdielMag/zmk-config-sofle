@@ -16,12 +16,12 @@
 #define TPTUNE_TREMBLE_MAX 8
 #define TPTUNE_TREMBLE_DEFAULT 2
 #define TPTUNE_MOM_GAIN_MAX 200     /* % of the release speed; 0 = momentum off */
-#define TPTUNE_MOM_GAIN_DEFAULT 60
+#define TPTUNE_MOM_GAIN_DEFAULT 65
 #define TPTUNE_MOM_MS_MIN 100
 #define TPTUNE_MOM_MS_MAX 3000
-#define TPTUNE_MOM_MS_DEFAULT 500
+#define TPTUNE_MOM_MS_DEFAULT 1000
 #define TPTUNE_MOM_POINTS 8         /* speed curve points, evenly spaced over mom_ms */
-#define TPTUNE_MOM_CURVE_DEFAULT {255, 170, 110, 70, 42, 22, 9, 0}
+#define TPTUNE_MOM_CURVE_DEFAULT {255, 142, 78, 42, 22, 10, 4, 0}
 
 /* tptune_set() mask bits */
 #define TPTUNE_M_CURSOR 0x01

@@ -45,6 +45,16 @@ static int32_t cos256(uint16_t deg) {
     return sin256((deg + 90) % 360);
 }
 
+/* Keyboard-wide x for gradient/wave: each half has its own 0..255 x (outer column .. inner column on
+ * the left, inner .. outer on the right), so squeeze them into one continuous 0..255 across both. */
+static inline uint8_t board_x(uint8_t x) {
+#if defined(CONFIG_ZMK_SPLIT) && !defined(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    return (uint8_t)(128 + x / 2);
+#else
+    return (uint8_t)(x / 2);
+#endif
+}
+
 /* Projects LED (x, y) along `angle_deg` to a normalized [0, 255] coordinate. */
 static uint8_t project_coord(uint8_t x, uint8_t y, uint16_t angle_deg) {
     int32_t c = cos256(angle_deg);
@@ -190,7 +200,7 @@ void rgbpk_effects_render(const struct rgbpk_params *p, uint32_t dt_ms, struct l
                                      p->sat, p->val);
             break;
         case RGBPK_EFFECT_WAVE: {
-            uint8_t coord = project_coord(rgbpk_led_x[i], rgbpk_led_y[i], p->fx.angle);
+            uint8_t coord = project_coord(board_x(rgbpk_led_x[i]), rgbpk_led_y[i], p->fx.angle);
             /* band travelling along the angle: triangle of the phase, 0..254 */
             uint32_t ph = (step + 256 - coord) & 0xFF;
             uint32_t tri = (ph < 128 ? ph : 255 - ph) * 2;
@@ -216,7 +226,7 @@ void rgbpk_effects_render(const struct rgbpk_params *p, uint32_t dt_ms, struct l
             break;
         }
         case RGBPK_EFFECT_GRADIENT: {
-            uint8_t t = project_coord(rgbpk_led_x[i], rgbpk_led_y[i], p->fx.angle);
+            uint8_t t = project_coord(board_x(rgbpk_led_x[i]), rgbpk_led_y[i], p->fx.angle);
             uint16_t hue2 = p->fx.hue2;
             uint8_t sat2 = p->fx.sat2;
             if (hue2 == 0 && sat2 == 0) {
