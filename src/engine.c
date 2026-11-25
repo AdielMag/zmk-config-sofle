@@ -93,12 +93,37 @@ uint8_t rgbpk_engine_flags(void) {
 
 /* Idle is read from ZMK's live activity state, not only from the cached event flag: if an
  * ACTIVE event is ever missed or arrives out of order, the next keypress still relights. */
-static bool is_idle(void) {
-#if IS_ENABLED(CONFIG_RGBPK_IDLE_OFF)
-    return zmk_activity_get_state() != ZMK_ACTIVITY_ACTIVE;
+/* Central sends its activity with every state message and every PHASE_MS (1.5 s). */
+#define REMOTE_ACTIVE_MS 4000
+static int64_t remote_active_until;
+
+bool rgbpk_engine_local_active(void) { return zmk_activity_get_state() == ZMK_ACTIVITY_ACTIVE; }
+
+static bool remote_active(void) {
+#if IS_ENABLED(CONFIG_ZMK_SPLIT) && !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    return remote_active_until != 0 && k_uptime_get() < remote_active_until;
 #else
     return false;
 #endif
+}
+
+static bool is_idle(void) {
+#if IS_ENABLED(CONFIG_RGBPK_IDLE_OFF)
+    return !rgbpk_engine_local_active() && !remote_active();
+#else
+    return false;
+#endif
+}
+
+static void kick(void);
+
+void rgbpk_engine_set_remote_active(bool active) {
+    bool was = remote_active();
+
+    remote_active_until = active ? k_uptime_get() + REMOTE_ACTIVE_MS : 0;
+    if (active != was) {
+        kick();
+    }
 }
 
 static bool is_active(void) { return !is_idle() && (G.on || walking); }
@@ -417,8 +442,9 @@ static int rgbpk_event_listener(const zmk_event_t *eh) {
 #if IS_ENABLED(CONFIG_RGBPK_IDLE_OFF)
     const struct zmk_activity_state_changed *ae = as_zmk_activity_state_changed(eh);
     if (ae) {
-        idle_blank = (ae->state != ZMK_ACTIVITY_ACTIVE);
+        idle_blank = is_idle();
         LOG_INF("rgbpk: activity %d (live %d)", ae->state, zmk_activity_get_state());
+        rgbpk_split_sync_state(); /* central: tell the peripheral right away */
         if (idle_blank) {
             rgbpk_reactive_clear();
         } else {

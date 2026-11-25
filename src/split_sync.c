@@ -152,6 +152,7 @@ static void send_state(void) {
     w[3] = g.hue >> 8;
     w[4] = g.sat;
     w[5] = g.val;
+    w[6] = 0x80 | (rgbpk_engine_local_active() ? 1 : 0); /* activity (bit 7 = present) */
     send(CMD_STATE, w);
 }
 
@@ -159,13 +160,12 @@ static void send_phase(void) {
     uint8_t w[8] = {0};
     uint32_t a = rgbpk_effects_anim_get();
 
-    if (a == 0) {
-        return; /* static effect */
-    }
+    /* also sent for static effects (anim 0, not applied): it carries the activity heartbeat */
     w[0] = a;
     w[1] = a >> 8;
     w[2] = a >> 16;
     w[3] = a >> 24;
+    w[4] = 0x80 | (rgbpk_engine_local_active() ? 1 : 0);
     send(CMD_PHASE, w);
 }
 
@@ -518,6 +518,9 @@ static void rx_process(uint8_t cmd, const uint8_t w[8]) {
         g.val = w[5];
         (void)rgbpk_set_global(&g); /* validates; does not persist */
         rgbpk_engine_set_layer_mask(w[0] >> 4);
+        if (w[6] & 0x80) {
+            rgbpk_engine_set_remote_active(w[6] & 1);
+        }
         break;
     }
     case CMD_LAYER:
@@ -547,9 +550,17 @@ static void rx_process(uint8_t cmd, const uint8_t w[8]) {
         (void)rgbpk_set_fx(&f);
         break;
     }
-    case CMD_PHASE:
-        rgbpk_effects_anim_set(w[0] | (w[1] << 8) | (w[2] << 16) | ((uint32_t)w[3] << 24));
+    case CMD_PHASE: {
+        uint32_t a = w[0] | (w[1] << 8) | (w[2] << 16) | ((uint32_t)w[3] << 24);
+
+        if (a != 0) {
+            rgbpk_effects_anim_set(a);
+        }
+        if (w[4] & 0x80) {
+            rgbpk_engine_set_remote_active(w[4] & 1);
+        }
         break;
+    }
     }
 }
 

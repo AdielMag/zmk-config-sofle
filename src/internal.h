@@ -61,6 +61,11 @@ uint16_t rgbpk_crc16(const uint8_t *d, size_t n);
 
 /* engine.c: layer mask pushed by the central (peripheral builds have no keymap of their own) */
 void rgbpk_engine_set_layer_mask(uint32_t mask);
+/* Peripheral: the central reports whether the keyboard is in use (typing on the left half only
+ * must keep the right half lit). Expires on its own if the central stops reporting. */
+void rgbpk_engine_set_remote_active(bool active);
+/* Central: local ZMK activity state is ACTIVE */
+bool rgbpk_engine_local_active(void);
 
 /* split_sync.c (Phase 4): central -> peripheral sync, see docs/PROTOCOL.md "Split sync".
  * The notify calls are no-ops on non-central builds. */
