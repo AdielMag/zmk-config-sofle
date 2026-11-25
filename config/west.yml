@@ -26,6 +26,6 @@ manifest:
     # 150 ms after a 2-finger frame (no cursor jumps around two-finger scroll).
     - name: zmk_driver_azoteq
       remote: adielmag
-      revision: 3efc1c2047c9c38556af05ede2966389aca6f7c7
+      revision: 9499676c50e8ace31269d120a63d859f4f1cb597
   self:
     path: config
