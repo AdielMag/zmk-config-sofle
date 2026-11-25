@@ -264,6 +264,9 @@ static uint8_t handle(const uint8_t *rq) {
             c.scroll_pct = sys_get_le16(&in[3]);
             c.tremble = in[5];
             c.dir = in[7];
+            c.mom_gain = in[8];
+            c.mom_ms = sys_get_le16(&in[9]);
+            memcpy(c.mom_curve, &in[11], TPTUNE_MOM_POINTS);
             if (flags & RGBPK_TP_F_DEFAULTS) {
                 /* validate the masked values first: invalid => nothing changes */
                 if (tptune_set(mask & TPTUNE_M_ALL, &c) == -EINVAL) {
@@ -289,6 +292,9 @@ static uint8_t handle(const uint8_t *rq) {
         sys_put_le16(c.scroll_pct, &out[3]);
         out[5] = c.tremble;
         out[6] = c.dir;
+        out[7] = c.mom_gain;
+        sys_put_le16(c.mom_ms, &out[8]);
+        memcpy(&out[10], c.mom_curve, TPTUNE_MOM_POINTS);
         return RGBPK_ST_OK;
     }
 #endif

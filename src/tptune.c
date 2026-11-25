@@ -13,6 +13,12 @@
  * the window is discarded. A still finger (+-1 jitter) therefore emits nothing, while slow
  * deliberate motion (>= ~35 counts/s) passes. State resets on touch release or an event gap > 100 ms.
  *
+ * Momentum: on touch release, if the last wheel event is <= 150 ms old, the release speed is the
+ * raw wheel sum of the last 80 ms on that axis divided by its span. A system-workqueue timer then
+ * injects raw wheel events into the split input device (so they pass through this processor again
+ * and get the same direction flip + scale): speed(t) = v0 * gain% * curve(t / mom_ms). Any new touch
+ * stops it. While coasting (touch up) every wheel event is a momentum event and is not recorded.
+ *
  * Threading: the processor runs in the input/split work context, settings changes from the raw
  * HID work queue; one spinlock covers settings + filter state.
  */
@@ -20,7 +26,9 @@
 #define DT_DRV_COMPAT zmk_input_processor_tptune
 
 #include <errno.h>
+#include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -28,6 +36,7 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/logging/log.h>
 
+#include <zephyr/input/input.h>
 #include <drivers/input_processor.h>
 #include <rgbpk/tptune.h>
 
@@ -36,6 +45,20 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define WINDOW_MS 60
 #define GAP_MS 100
 
+#define MOM_TICK_MS 10
+#define MOM_LIFT_MS 150   /* last wheel event must be this recent at release */
+#define MOM_WINDOW_MS 80  /* release speed measured over this window */
+#define MOM_MIN_Q16 13107 /* need >= 0.2 raw counts/ms to start */
+#define MOM_HIST 16
+
+#if DT_NODE_EXISTS(DT_NODELABEL(tps65_split))
+#define MOM_SRC DEVICE_DT_GET(DT_NODELABEL(tps65_split))
+#else
+#define MOM_SRC NULL
+#endif
+
+static const uint8_t mom_curve_default[TPTUNE_MOM_POINTS] = TPTUNE_MOM_CURVE_DEFAULT;
+
 static struct k_spinlock lock;
 static struct tptune_cfg cfg = {
     .version = TPTUNE_VERSION,
@@ -43,6 +66,9 @@ static struct tptune_cfg cfg = {
     .scroll_pct = TPTUNE_SCROLL_DEFAULT,
     .tremble = TPTUNE_TREMBLE_DEFAULT,
     .dir = 0,
+    .mom_gain = TPTUNE_MOM_GAIN_DEFAULT,
+    .mom_ms = TPTUNE_MOM_MS_DEFAULT,
+    .mom_curve = TPTUNE_MOM_CURVE_DEFAULT,
 };
 
 static struct {
@@ -55,6 +81,23 @@ static struct {
     bool frame_valid;
     bool x_sent;         /* X of this frame passed a nonzero value */
 } st;
+
+/* momentum state (same lock) */
+static struct {
+    bool touching;
+    bool active;
+    uint16_t code;        /* INPUT_REL_WHEEL / INPUT_REL_HWHEEL */
+    int32_t v0_q16;       /* raw counts per ms, Q16, signed */
+    int64_t t0, last_tick;
+    int64_t acc_q16;
+    /* recent real wheel events (raw values) */
+    int64_t ht[MOM_HIST];
+    int16_t hv[MOM_HIST];
+    uint16_t hc[MOM_HIST];
+    uint8_t hhead, hn;
+} mom;
+
+static struct k_work_delayable mom_work;
 
 static struct k_work save_work;
 
@@ -74,6 +117,14 @@ void tptune_defaults(struct tptune_cfg *out) {
     out->scroll_pct = TPTUNE_SCROLL_DEFAULT;
     out->tremble = TPTUNE_TREMBLE_DEFAULT;
     out->dir = 0;
+    out->mom_gain = TPTUNE_MOM_GAIN_DEFAULT;
+    out->mom_ms = TPTUNE_MOM_MS_DEFAULT;
+    memcpy(out->mom_curve, mom_curve_default, sizeof(out->mom_curve));
+}
+
+static bool mom_ok(const struct tptune_cfg *v) {
+    return v->mom_gain <= TPTUNE_MOM_GAIN_MAX && v->mom_ms >= TPTUNE_MOM_MS_MIN &&
+           v->mom_ms <= TPTUNE_MOM_MS_MAX;
 }
 
 void tptune_get(struct tptune_cfg *out) {
@@ -86,7 +137,8 @@ int tptune_set(uint8_t mask, const struct tptune_cfg *v) {
     if (((mask & TPTUNE_M_CURSOR) && !pct_ok(v->cursor_pct)) ||
         ((mask & TPTUNE_M_SCROLL) && !scroll_ok(v->scroll_pct)) ||
         ((mask & TPTUNE_M_TREMBLE) && v->tremble > TPTUNE_TREMBLE_MAX) ||
-        ((mask & TPTUNE_M_DIR) && (v->dir & ~TPTUNE_D_ALL))) {
+        ((mask & TPTUNE_M_DIR) && (v->dir & ~TPTUNE_D_ALL)) ||
+        ((mask & TPTUNE_M_MOM) && !mom_ok(v))) {
         return -EINVAL;
     }
     k_spinlock_key_t k = k_spin_lock(&lock);
@@ -101,6 +153,11 @@ int tptune_set(uint8_t mask, const struct tptune_cfg *v) {
     }
     if (mask & TPTUNE_M_DIR) {
         cfg.dir = v->dir;
+    }
+    if (mask & TPTUNE_M_MOM) {
+        cfg.mom_gain = v->mom_gain;
+        cfg.mom_ms = v->mom_ms;
+        memcpy(cfg.mom_curve, v->mom_curve, sizeof(cfg.mom_curve));
     }
     state_reset();
     k_spin_unlock(&lock, k);
@@ -143,13 +200,16 @@ static int tp_settings_set(const char *name, size_t len, settings_read_cb read_c
     if (!(settings_name_steq(name, "cfg", &next) && !next)) {
         return 0;
     }
-    struct tptune_cfg tmp = {0};
-    /* v1 blob = v2 without the trailing dir byte */
-    size_t want = len == sizeof(tmp) - 1 ? sizeof(tmp) - 1 : sizeof(tmp);
+    struct tptune_cfg tmp;
+    /* older blobs are prefixes of the current struct */
+    const size_t v1 = offsetof(struct tptune_cfg, dir);
+    const size_t v2 = offsetof(struct tptune_cfg, mom_gain);
+    uint8_t want_ver = len == v1 ? 1 : len == v2 ? 2 : len == sizeof(tmp) ? TPTUNE_VERSION : 0;
 
-    if (len != want || read_cb(cb_arg, &tmp, want) != (ssize_t)want ||
-        tmp.version != (want == sizeof(tmp) ? TPTUNE_VERSION : 1) || !pct_ok(tmp.cursor_pct) ||
-        !scroll_ok(tmp.scroll_pct) || tmp.tremble > TPTUNE_TREMBLE_MAX || (tmp.dir & ~TPTUNE_D_ALL)) {
+    tptune_defaults(&tmp);
+    if (!want_ver || read_cb(cb_arg, &tmp, len) != (ssize_t)len || tmp.version != want_ver ||
+        !pct_ok(tmp.cursor_pct) || !scroll_ok(tmp.scroll_pct) ||
+        tmp.tremble > TPTUNE_TREMBLE_MAX || (tmp.dir & ~TPTUNE_D_ALL) || !mom_ok(&tmp)) {
         LOG_WRN("tptune: stored config unusable, using defaults");
         return 0;
     }
@@ -189,6 +249,86 @@ static bool gate_decide(int64_t now, uint8_t t) {
     return false;
 }
 
+/* Called with the lock held on touch release; true = start the momentum timer. */
+static bool mom_try_start(int64_t now) {
+    if (cfg.mom_gain == 0 || mom.hn == 0 || MOM_SRC == NULL) {
+        return false;
+    }
+    uint8_t last = (mom.hhead + MOM_HIST - 1) % MOM_HIST;
+    int64_t tl = mom.ht[last];
+
+    if (now - tl > MOM_LIFT_MS) {
+        return false;
+    }
+    uint16_t code = mom.hc[last];
+    int32_t sum = 0;
+    int64_t oldest = tl;
+
+    for (uint8_t i = 0; i < mom.hn; i++) {
+        uint8_t j = (mom.hhead + MOM_HIST - 1 - i) % MOM_HIST;
+
+        if (tl - mom.ht[j] > MOM_WINDOW_MS) {
+            break;
+        }
+        if (mom.hc[j] == code) {
+            sum += mom.hv[j];
+            oldest = mom.ht[j];
+        }
+    }
+    int32_t span = MAX((int32_t)(tl - oldest) + MOM_TICK_MS, 20);
+    int32_t v0 = (int32_t)(((int64_t)sum << 16) / span);
+
+    if (abs(v0) < MOM_MIN_Q16) {
+        return false;
+    }
+    mom.active = true;
+    mom.code = code;
+    mom.v0_q16 = v0;
+    mom.t0 = mom.last_tick = now;
+    mom.acc_q16 = 0;
+    return true;
+}
+
+static void mom_work_fn(struct k_work *w) {
+    int64_t now = k_uptime_get();
+    int32_t out = 0;
+    uint16_t code;
+    bool again = false;
+    k_spinlock_key_t k = k_spin_lock(&lock);
+
+    if (mom.active && !mom.touching) {
+        int64_t e = now - mom.t0;
+
+        if (e >= cfg.mom_ms) {
+            mom.active = false;
+        } else {
+            /* curve: 8 points over mom_ms, linear in between (Q8 position) */
+            int32_t pos = (int32_t)((e * (TPTUNE_MOM_POINTS - 1) * 256) / cfg.mom_ms);
+            int32_t idx = MIN(pos >> 8, TPTUNE_MOM_POINTS - 2);
+            int32_t f = pos - (idx << 8);
+            int32_t c = (cfg.mom_curve[idx] * (256 - f) + cfg.mom_curve[idx + 1] * f) >> 8;
+            int64_t speed = (int64_t)mom.v0_q16 * cfg.mom_gain * c / (100 * 255);
+
+            mom.acc_q16 += speed * (now - mom.last_tick);
+            mom.last_tick = now;
+            out = (int32_t)(mom.acc_q16 / 65536);
+            mom.acc_q16 -= (int64_t)out * 65536;
+            again = true;
+        }
+    } else {
+        mom.active = false;
+    }
+    code = mom.code;
+    k_spin_unlock(&lock, k);
+
+    if (out != 0) {
+        input_report_rel(MOM_SRC, code, CLAMP(out, INT16_MIN, INT16_MAX), true, K_NO_WAIT);
+    }
+    if (again) {
+        k_work_schedule(&mom_work, K_MSEC(MOM_TICK_MS));
+    }
+}
+
 static int tptune_handle_event(const struct device *dev, struct input_event *ev, uint32_t p1,
                                uint32_t p2, struct zmk_input_processor_state *s) {
     int ret = ZMK_INPUT_PROC_CONTINUE;
@@ -200,7 +340,18 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
     }
     st.last_event = now;
 
+    bool mom_start = false;
+
     if (ev->type == INPUT_EV_KEY) {
+        if (ev->code == INPUT_BTN_TOUCH) {
+            mom.touching = ev->value != 0;
+            if (mom.touching) {
+                mom.active = false; /* a new touch stops coasting */
+            } else {
+                mom_start = mom_try_start(now);
+            }
+            mom.hn = 0;
+        }
         if (ev->code == INPUT_BTN_TOUCH && ev->value == 0) {
             state_reset();
             st.last_event = 0;
@@ -278,6 +429,15 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
         case INPUT_REL_HWHEEL: {
             bool h = ev->code == INPUT_REL_HWHEEL;
 
+            if (!(mom.active && !mom.touching)) {
+                /* real scroll: remember the raw value for the release speed */
+                mom.ht[mom.hhead] = now;
+                mom.hv[mom.hhead] = (int16_t)CLAMP(ev->value, INT16_MIN, INT16_MAX);
+                mom.hc[mom.hhead] = ev->code;
+                mom.hhead = (mom.hhead + 1) % MOM_HIST;
+                mom.hn = MIN(mom.hn + 1, MOM_HIST);
+            }
+
             if (cfg.dir & (h ? TPTUNE_D_SCROLL_H : TPTUNE_D_SCROLL_V)) {
                 ev->value = -ev->value;
             }
@@ -291,6 +451,9 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
     }
 
     k_spin_unlock(&lock, k);
+    if (mom_start) {
+        k_work_schedule(&mom_work, K_MSEC(MOM_TICK_MS));
+    }
     return ret;
 }
 
@@ -300,6 +463,7 @@ static const struct zmk_input_processor_driver_api tptune_api = {
 
 static int tptune_init(const struct device *dev) {
     k_work_init(&save_work, save_work_fn);
+    k_work_init_delayable(&mom_work, mom_work_fn);
     return 0;
 }
 
