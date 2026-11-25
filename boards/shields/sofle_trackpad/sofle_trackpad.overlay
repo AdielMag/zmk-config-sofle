@@ -46,6 +46,15 @@
         scroll-angle = <60>;
         /* Report every 10 ms (100 Hz) while touched: smoother cursor and quicker gesture response. */
         report-rate-active = <10>;
+        /* Finger resting still: keep the full rate so the first move after a pause isn't late. */
+        report-rate-idle-touch = <10>;
+        /* No finger: scan fast enough that a new touch is picked up quickly (chip defaults are
+         * much slower and made the first touch/tap feel delayed). Deeper modes only after a while. */
+        report-rate-idle = <16>;
+        report-rate-lp1 = <32>;
+        report-rate-lp2 = <64>;
+        timeout-idle = <30>;   /* s without touch before LP1 */
+        timeout-lp1 = <3>;     /* x20 s in LP1 before LP2 */
         /* Taps: a finger down longer than this (ms) is not a tap; short so a tap never delays scroll/hold. */
         tap-time = <150>;
         /* Press-and-hold (drag) needs this many ms of hold; keep it above tap-time. */

@@ -80,7 +80,22 @@ static struct {
     bool frame_release;  /* decision taken at X; Y re-decides if X held */
     bool frame_valid;
     bool x_sent;         /* X of this frame passed a nonzero value */
+    int32_t mx, my;      /* |delta| of the latest X / Y report (precision gain) */
 } st;
+
+/* Low-speed precision: slow, tiny motion is scaled down (sub-count remainders kept, so nothing is
+ * lost and +/-1 jitter cancels out); from PREC_FULL counts/frame on, the cursor speed applies 1:1. */
+#define PREC_LO_PCT 50
+#define PREC_FULL 6
+
+static uint16_t precision_pct(int32_t m, uint16_t pct) {
+    if (m >= PREC_FULL) {
+        return pct;
+    }
+    int32_t g = PREC_LO_PCT + (100 - PREC_LO_PCT) * MAX(m - 1, 0) / (PREC_FULL - 1);
+
+    return (uint16_t)MAX(1, (int32_t)pct * g / 100);
+}
 
 /* momentum state (same lock) */
 static struct {
@@ -106,6 +121,7 @@ static void state_reset(void) {
     st.window_start = 0;
     st.rem_x = st.rem_y = st.rem_w = st.rem_h = 0;
     st.frame_valid = st.frame_release = st.x_sent = false;
+    st.mx = st.my = 0;
 }
 
 static bool pct_ok(uint16_t p) { return p >= TPTUNE_PCT_MIN && p <= TPTUNE_PCT_MAX; }
@@ -410,7 +426,13 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
                     v = 0;
                 }
             }
-            v = scale(v, cfg.cursor_pct, is_x ? &st.rem_x : &st.rem_y);
+            if (is_x) {
+                st.mx = abs(ev->value);
+            } else {
+                st.my = abs(ev->value);
+            }
+            v = scale(v, precision_pct(MAX(st.mx, st.my), cfg.cursor_pct),
+                      is_x ? &st.rem_x : &st.rem_y);
             ev->value = v;
             if (is_x) {
                 st.x_sent = v != 0;

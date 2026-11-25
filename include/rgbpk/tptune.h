@@ -14,7 +14,7 @@
 #define TPTUNE_PCT_DEFAULT 100
 #define TPTUNE_SCROLL_DEFAULT 50 /* overlay scroll-sensitivity is 100 (no driver truncation) */
 #define TPTUNE_TREMBLE_MAX 8
-#define TPTUNE_TREMBLE_DEFAULT 2
+#define TPTUNE_TREMBLE_DEFAULT 0
 #define TPTUNE_MOM_GAIN_MAX 200     /* % of the release speed; 0 = momentum off */
 #define TPTUNE_MOM_GAIN_DEFAULT 65
 #define TPTUNE_MOM_MS_MIN 100
