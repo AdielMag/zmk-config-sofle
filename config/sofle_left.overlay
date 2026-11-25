@@ -12,6 +12,13 @@
             compatible = "zmk,input-split";
             reg = <0>;
         };
+
+        /* central-only proxy (no peripheral uses reg 1): tptune re-emits paced cursor motion
+         * here, so it reaches the host without going through tptune a second time */
+        tp_pace: tp_pace@1 {
+            compatible = "zmk,input-split";
+            reg = <1>;
+        };
     };
 
     /* live-tunable cursor/scroll speed + tremble gate (src/tptune.c), settings over raw HID */
@@ -24,5 +31,10 @@
         compatible = "zmk,input-listener";
         device = <&tps65_split>;
         input-processors = <&tptune>;
+    };
+
+    tp_pace_listener: tp_pace_listener {
+        compatible = "zmk,input-listener";
+        device = <&tp_pace>;
     };
 };
