@@ -21,11 +21,9 @@ manifest:
     - name: zmk-nice-oled
       remote: adielmag
       revision: main
-    # Azoteq IQS5xx trackpad driver (TPS65 on the right half), pinned.
-    # Fork of beekeeb/zmk_driver_azoteq @52fcfe5 + one fix: no cursor movement on 2+ finger frames
-    # that are not scroll/zoom (stops the cursor jumping at the start of a two-finger scroll).
+    # Azoteq IQS5xx trackpad driver (TPS65 on the right half), pinned
     - name: zmk_driver_azoteq
-      remote: adielmag
-      revision: 569fa4face98c41a35319796e2a0b85c5eac8642
+      remote: beekeeb
+      revision: 52fcfe5026c9f74d611d05b2084548e046a7e274
   self:
     path: config

@@ -41,9 +41,9 @@
         filter-settings = <0x0B>;
         /* Two-finger scroll: fingers must travel this many pixels before scrolling starts.
          * Small value = starts almost immediately instead of after a ~1 s hold. */
-        scroll-initial-distance = <3>;
+        scroll-initial-distance = <10>;
         /* Max deviation from a straight line (degrees) still treated as a scroll; wider = more forgiving. */
-        scroll-angle = <60>;
+        scroll-angle = <45>;
         /* Report every 10 ms (100 Hz) while touched: smoother cursor and quicker gesture response. */
         report-rate-active = <10>;
         /* Taps: a finger down longer than this (ms) is not a tap; short so a tap never delays scroll/hold. */
