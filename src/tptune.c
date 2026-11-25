@@ -66,6 +66,7 @@ static void state_reset(void) {
 }
 
 static bool pct_ok(uint16_t p) { return p >= TPTUNE_PCT_MIN && p <= TPTUNE_PCT_MAX; }
+static bool scroll_ok(uint16_t p) { return p >= TPTUNE_SCROLL_MIN && p <= TPTUNE_PCT_MAX; }
 
 void tptune_defaults(struct tptune_cfg *out) {
     out->version = TPTUNE_VERSION;
@@ -83,7 +84,7 @@ void tptune_get(struct tptune_cfg *out) {
 
 int tptune_set(uint8_t mask, const struct tptune_cfg *v) {
     if (((mask & TPTUNE_M_CURSOR) && !pct_ok(v->cursor_pct)) ||
-        ((mask & TPTUNE_M_SCROLL) && !pct_ok(v->scroll_pct)) ||
+        ((mask & TPTUNE_M_SCROLL) && !scroll_ok(v->scroll_pct)) ||
         ((mask & TPTUNE_M_TREMBLE) && v->tremble > TPTUNE_TREMBLE_MAX) ||
         ((mask & TPTUNE_M_DIR) && (v->dir & ~TPTUNE_D_ALL))) {
         return -EINVAL;
@@ -148,7 +149,7 @@ static int tp_settings_set(const char *name, size_t len, settings_read_cb read_c
 
     if (len != want || read_cb(cb_arg, &tmp, want) != (ssize_t)want ||
         tmp.version != (want == sizeof(tmp) ? TPTUNE_VERSION : 1) || !pct_ok(tmp.cursor_pct) ||
-        !pct_ok(tmp.scroll_pct) || tmp.tremble > TPTUNE_TREMBLE_MAX || (tmp.dir & ~TPTUNE_D_ALL)) {
+        !scroll_ok(tmp.scroll_pct) || tmp.tremble > TPTUNE_TREMBLE_MAX || (tmp.dir & ~TPTUNE_D_ALL)) {
         LOG_WRN("tptune: stored config unusable, using defaults");
         return 0;
     }

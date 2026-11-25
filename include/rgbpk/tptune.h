@@ -9,6 +9,7 @@
 
 #define TPTUNE_VERSION 2 /* v2 added dir; a stored v1 blob loads with dir = 0 */
 #define TPTUNE_PCT_MIN 25
+#define TPTUNE_SCROLL_MIN 5
 #define TPTUNE_PCT_MAX 400
 #define TPTUNE_PCT_DEFAULT 100
 #define TPTUNE_SCROLL_DEFAULT 50 /* overlay scroll-sensitivity is 100 (no driver truncation) */
