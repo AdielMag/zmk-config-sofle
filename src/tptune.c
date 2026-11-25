@@ -57,26 +57,6 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define MOM_SRC NULL
 #endif
 
-/* Cursor pacing: the pad reports every ~12.5 ms and the split link delivers those frames at
- * uneven 7.5/15 ms gaps, so the host got motion in uneven lumps (choppy cursor even on USB).
- * Cursor motion is collected here and re-emitted in small steps every PACE_TICK_MS on a
- * separate proxy device (tp_pace, own listener, no processors): each tick sends 1/PACE_DIV of
- * what is pending, a smooth low-pass of ~10 ms. Fractions carry over, nothing is lost. */
-#if DT_NODE_EXISTS(DT_NODELABEL(tp_pace))
-#define PACE_SRC DEVICE_DT_GET(DT_NODELABEL(tp_pace))
-#else
-#define PACE_SRC NULL
-#endif
-#define PACE_TICK_MS 4
-#define PACE_DIV 3
-
-static struct {
-    int32_t ax, ay; /* pending motion, Q8 */
-    int32_t cx, cy; /* emitted-fraction carry, Q8 */
-    bool running;
-} pace;
-static struct k_work_delayable pace_work;
-
 static const uint8_t mom_curve_default[TPTUNE_MOM_POINTS] = TPTUNE_MOM_CURVE_DEFAULT;
 
 static struct k_spinlock lock;
@@ -365,38 +345,6 @@ static void mom_work_fn(struct k_work *w) {
     }
 }
 
-static int32_t pace_take(int32_t *acc, int32_t *carry) {
-    int32_t d = *acc / PACE_DIV;
-
-    if (abs(*acc) <= 256 || d == 0) {
-        d = *acc; /* last count: send it all */
-    }
-    *acc -= d;
-    *carry += d;
-    int32_t out = *carry / 256;
-
-    *carry -= out * 256;
-    return out;
-}
-
-static void pace_work_fn(struct k_work *w) {
-    k_spinlock_key_t k = k_spin_lock(&lock);
-    int32_t x = pace_take(&pace.ax, &pace.cx);
-    int32_t y = pace_take(&pace.ay, &pace.cy);
-    bool again = pace.ax != 0 || pace.ay != 0;
-
-    pace.running = again;
-    k_spin_unlock(&lock, k);
-
-    if (x != 0 || y != 0) {
-        input_report_rel(PACE_SRC, INPUT_REL_X, CLAMP(x, INT16_MIN, INT16_MAX), false, K_NO_WAIT);
-        input_report_rel(PACE_SRC, INPUT_REL_Y, CLAMP(y, INT16_MIN, INT16_MAX), true, K_NO_WAIT);
-    }
-    if (again) {
-        k_work_schedule(&pace_work, K_MSEC(PACE_TICK_MS));
-    }
-}
-
 static int tptune_handle_event(const struct device *dev, struct input_event *ev, uint32_t p1,
                                uint32_t p2, struct zmk_input_processor_state *s) {
     int ret = ZMK_INPUT_PROC_CONTINUE;
@@ -409,7 +357,6 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
     st.last_event = now;
 
     bool mom_start = false;
-    bool pace_start = false;
 
     if (ev->type == INPUT_EV_KEY) {
         if (ev->code == INPUT_BTN_TOUCH) {
@@ -486,19 +433,6 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
             }
             v = scale(v, precision_pct(MAX(st.mx, st.my), cfg.cursor_pct),
                       is_x ? &st.rem_x : &st.rem_y);
-            if (PACE_SRC != NULL) {
-                if (is_x) {
-                    pace.ax += v * 256;
-                } else {
-                    pace.ay += v * 256;
-                }
-                if (v != 0 && !pace.running) {
-                    pace.running = true;
-                    pace_start = true;
-                }
-                ret = ZMK_INPUT_PROC_STOP; /* sent by pace_work_fn on tp_pace */
-                break;
-            }
             ev->value = v;
             if (is_x) {
                 st.x_sent = v != 0;
@@ -542,9 +476,6 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
     if (mom_start) {
         k_work_schedule(&mom_work, K_MSEC(MOM_TICK_MS));
     }
-    if (pace_start) {
-        k_work_schedule(&pace_work, K_NO_WAIT); /* first step now: no added start delay */
-    }
     return ret;
 }
 
@@ -555,7 +486,6 @@ static const struct zmk_input_processor_driver_api tptune_api = {
 static int tptune_init(const struct device *dev) {
     k_work_init(&save_work, save_work_fn);
     k_work_init_delayable(&mom_work, mom_work_fn);
-    k_work_init_delayable(&pace_work, pace_work_fn);
     return 0;
 }
 
