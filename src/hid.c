@@ -263,18 +263,19 @@ static uint8_t handle(const uint8_t *rq) {
             c.cursor_pct = sys_get_le16(&in[1]);
             c.scroll_pct = sys_get_le16(&in[3]);
             c.tremble = in[5];
+            c.dir = in[7];
             if (flags & RGBPK_TP_F_DEFAULTS) {
                 /* validate the masked values first: invalid => nothing changes */
-                if (tptune_set(mask & 0x07, &c) == -EINVAL) {
+                if (tptune_set(mask & TPTUNE_M_ALL, &c) == -EINVAL) {
                     return RGBPK_ST_INVALID;
                 }
                 tptune_reset();
-                tptune_set(mask & 0x07, &c);
+                tptune_set(mask & TPTUNE_M_ALL, &c);
                 if (tptune_save()) {
                     return RGBPK_ST_FAILED;
                 }
             } else {
-                if (tptune_set(mask & 0x07, &c)) {
+                if (tptune_set(mask & TPTUNE_M_ALL, &c)) {
                     return RGBPK_ST_INVALID;
                 }
                 if ((flags & RGBPK_TP_F_SAVE) && tptune_save()) {
@@ -287,6 +288,7 @@ static uint8_t handle(const uint8_t *rq) {
         sys_put_le16(c.cursor_pct, &out[1]);
         sys_put_le16(c.scroll_pct, &out[3]);
         out[5] = c.tremble;
+        out[6] = c.dir;
         return RGBPK_ST_OK;
     }
 #endif

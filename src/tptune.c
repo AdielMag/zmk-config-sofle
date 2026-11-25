@@ -42,6 +42,7 @@ static struct tptune_cfg cfg = {
     .cursor_pct = TPTUNE_PCT_DEFAULT,
     .scroll_pct = TPTUNE_SCROLL_DEFAULT,
     .tremble = TPTUNE_TREMBLE_DEFAULT,
+    .dir = 0,
 };
 
 static struct {
@@ -71,6 +72,7 @@ void tptune_defaults(struct tptune_cfg *out) {
     out->cursor_pct = TPTUNE_PCT_DEFAULT;
     out->scroll_pct = TPTUNE_SCROLL_DEFAULT;
     out->tremble = TPTUNE_TREMBLE_DEFAULT;
+    out->dir = 0;
 }
 
 void tptune_get(struct tptune_cfg *out) {
@@ -82,7 +84,8 @@ void tptune_get(struct tptune_cfg *out) {
 int tptune_set(uint8_t mask, const struct tptune_cfg *v) {
     if (((mask & TPTUNE_M_CURSOR) && !pct_ok(v->cursor_pct)) ||
         ((mask & TPTUNE_M_SCROLL) && !pct_ok(v->scroll_pct)) ||
-        ((mask & TPTUNE_M_TREMBLE) && v->tremble > TPTUNE_TREMBLE_MAX)) {
+        ((mask & TPTUNE_M_TREMBLE) && v->tremble > TPTUNE_TREMBLE_MAX) ||
+        ((mask & TPTUNE_M_DIR) && (v->dir & ~TPTUNE_D_ALL))) {
         return -EINVAL;
     }
     k_spinlock_key_t k = k_spin_lock(&lock);
@@ -94,6 +97,9 @@ int tptune_set(uint8_t mask, const struct tptune_cfg *v) {
     }
     if (mask & TPTUNE_M_TREMBLE) {
         cfg.tremble = v->tremble;
+    }
+    if (mask & TPTUNE_M_DIR) {
+        cfg.dir = v->dir;
     }
     state_reset();
     k_spin_unlock(&lock, k);
@@ -136,14 +142,17 @@ static int tp_settings_set(const char *name, size_t len, settings_read_cb read_c
     if (!(settings_name_steq(name, "cfg", &next) && !next)) {
         return 0;
     }
-    struct tptune_cfg tmp;
+    struct tptune_cfg tmp = {0};
+    /* v1 blob = v2 without the trailing dir byte */
+    size_t want = len == sizeof(tmp) - 1 ? sizeof(tmp) - 1 : sizeof(tmp);
 
-    if (len != sizeof(tmp) || read_cb(cb_arg, &tmp, sizeof(tmp)) != (ssize_t)sizeof(tmp) ||
-        tmp.version != TPTUNE_VERSION || !pct_ok(tmp.cursor_pct) || !pct_ok(tmp.scroll_pct) ||
-        tmp.tremble > TPTUNE_TREMBLE_MAX) {
+    if (len != want || read_cb(cb_arg, &tmp, want) != (ssize_t)want ||
+        tmp.version != (want == sizeof(tmp) ? TPTUNE_VERSION : 1) || !pct_ok(tmp.cursor_pct) ||
+        !pct_ok(tmp.scroll_pct) || tmp.tremble > TPTUNE_TREMBLE_MAX || (tmp.dir & ~TPTUNE_D_ALL)) {
         LOG_WRN("tptune: stored config unusable, using defaults");
         return 0;
     }
+    tmp.version = TPTUNE_VERSION;
     k_spinlock_key_t k = k_spin_lock(&lock);
     cfg = tmp;
     k_spin_unlock(&lock, k);
@@ -201,6 +210,10 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
         case INPUT_REL_Y: {
             bool is_x = ev->code == INPUT_REL_X;
             int32_t v = ev->value;
+
+            if (cfg.dir & (is_x ? TPTUNE_D_CURSOR_X : TPTUNE_D_CURSOR_Y)) {
+                v = -v;
+            }
             bool release;
             if (cfg.tremble > 0) {
                 if (is_x) {
@@ -264,6 +277,9 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
         case INPUT_REL_HWHEEL: {
             bool h = ev->code == INPUT_REL_HWHEEL;
 
+            if (cfg.dir & (h ? TPTUNE_D_SCROLL_H : TPTUNE_D_SCROLL_V)) {
+                ev->value = -ev->value;
+            }
             ev->value = scale(ev->value, cfg.scroll_pct, h ? &st.rem_h : &st.rem_w);
             if (ev->value == 0) {
                 ret = ZMK_INPUT_PROC_STOP;

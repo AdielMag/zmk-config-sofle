@@ -63,6 +63,7 @@ enum rgbpk_status {
 #define RGBPK_TP_M_CURSOR 0x01
 #define RGBPK_TP_M_SCROLL 0x02
 #define RGBPK_TP_M_TREMBLE 0x04
+#define RGBPK_TP_M_DIR 0x08 /* payload[7]: TPTUNE_D_* flips (reply payload[6]) */
 /* TP_SET: payload[6] flags */
 #define RGBPK_TP_F_SAVE 0x01     /* persist now (settings key tp/cfg) */
 #define RGBPK_TP_F_DEFAULTS 0x02 /* reset all to defaults first, then apply mask, then save */
