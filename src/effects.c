@@ -142,6 +142,9 @@ struct led_rgb rgbpk_hsv_to_rgb(uint16_t h, uint8_t s, uint8_t v) {
     return out;
 }
 
+uint32_t rgbpk_effects_anim_get(void) { return anim; }
+void rgbpk_effects_anim_set(uint32_t v) { anim = v; }
+
 void rgbpk_effects_reset(void) {
     anim = 0;
     memset(star, 0, sizeof(star));

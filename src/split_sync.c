@@ -35,6 +35,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define CMD_BEGIN 0x02 /* a new image with this generation starts */
 #define CMD_CHUNK 0x03 /* image chunk */
 #define CMD_SAVE 0x04  /* persist the (already applied) config */
+#define CMD_PHASE 0x05 /* animation phase (u32 LE), keeps breathing/spectrum/wave in step */
 
 #define NRPOS 29 /* right-half positions that have an LED */
 #define STREAM_G_OFF 2
@@ -95,12 +96,14 @@ BUILD_ASSERT(sizeof(BEHAVIOR_NAME) <= 9, "behavior device name too long for the 
 #define PASSES 2
 #define CONNECT_STATE_MS 800 /* peripheral GATT discovery must be done before the first write */
 #define CONNECT_FULL_MS 1000
+#define PHASE_MS 1500 /* animation phase resync period */
 #define CONNECT_AGAIN_MS 5000 /* second run of the connect sequence */
 
 static struct k_work_delayable tx_work;
 static volatile bool connected;
 static volatile uint8_t state_left, layer_left;
 static volatile bool full_pending, in_pass, save_pending, again_pending, rebegin;
+static uint32_t phase_due;
 static uint32_t state_due, layer_due, full_due, pass_due, again_due;
 static bool gen_seeded;
 static uint8_t gen, pass, idx;
@@ -148,6 +151,20 @@ static void send_state(void) {
     w[4] = g.sat;
     w[5] = g.val;
     send(CMD_STATE, w);
+}
+
+static void send_phase(void) {
+    uint8_t w[8] = {0};
+    uint32_t a = rgbpk_effects_anim_get();
+
+    if (a == 0) {
+        return; /* static effect */
+    }
+    w[0] = a;
+    w[1] = a >> 8;
+    w[2] = a >> 16;
+    w[3] = a >> 24;
+    send(CMD_PHASE, w);
 }
 
 static void send_layer(void) {
@@ -263,8 +280,16 @@ static void tx_fn(struct k_work *work) {
 
     if (state_left || layer_left || full_pending || in_pass || save_pending) {
         kick(GAP_MS);
+    } else if (due(now, phase_due)) {
+        send_phase();
+        phase_due = now + PHASE_MS;
+        kick(PHASE_MS);
     } else if (again_pending) {
         int32_t rem = (int32_t)(again_due - now);
+
+        kick(rem > 0 ? rem : 1);
+    } else {
+        int32_t rem = (int32_t)(phase_due - now);
 
         kick(rem > 0 ? rem : 1);
     }
@@ -326,6 +351,7 @@ static void conn_connected(struct bt_conn *conn, uint8_t err) {
     full_due = now + CONNECT_FULL_MS;
     again_pending = true;
     again_due = now + CONNECT_AGAIN_MS;
+    phase_due = now + CONNECT_STATE_MS + 2000;
     kick(CONNECT_STATE_MS);
 }
 
@@ -477,6 +503,9 @@ static void rx_process(uint8_t cmd, const uint8_t w[8]) {
     case CMD_SAVE:
         (void)rgbpk_save();
         break;
+    case CMD_PHASE:
+        rgbpk_effects_anim_set(w[0] | (w[1] << 8) | (w[2] << 16) | ((uint32_t)w[3] << 24));
+        break;
     }
 }
 
@@ -503,7 +532,7 @@ int rgbpk_split_rx(uint32_t param1, uint32_t param2, uint8_t pos) {
     uint8_t cmd = (param1 >> 24) & 0x3F;
     struct rx_msg m;
 
-    if (cmd > CMD_SAVE) {
+    if (cmd > CMD_PHASE) {
         return -ENOTSUP;
     }
     m.cmd = cmd;

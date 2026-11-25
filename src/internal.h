@@ -20,6 +20,8 @@ struct rgbpk_params {
 /* effects.c */
 struct led_rgb rgbpk_hsv_to_rgb(uint16_t h, uint8_t s, uint8_t v);
 void rgbpk_effects_reset(void);
+uint32_t rgbpk_effects_anim_get(void); /* animation phase, synced central -> peripheral */
+void rgbpk_effects_anim_set(uint32_t v);
 /* Fills px[0..RGBPK_NUM_LEDS-1] with the (uncapped) base effect and advances the animation. */
 void rgbpk_effects_render(const struct rgbpk_params *p, uint32_t dt_ms, struct led_rgb *px);
 
