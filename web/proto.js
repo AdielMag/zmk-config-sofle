@@ -10,6 +10,7 @@ export const USAGE = 0x61;
 export const CMD = {
   INFO: 1, GET_CHUNK: 2, SET_CHUNK: 3, PREVIEW: 4, SAVE: 5,
   SET_GLOBAL: 6, DEFAULTS: 7, GET_STATE: 8, SET_KEY: 9, WALK: 10,
+  TP_GET: 11, TP_SET: 12,
 };
 export const ST = { OK: 0, BAD_CMD: 1, BAD_ARG: 2, BAD_CRC: 3, BAD_VERSION: 4, INVALID: 5, NO_STAGE: 6, FAILED: 7 };
 export const ST_TEXT = [
@@ -19,6 +20,15 @@ export const ST_TEXT = [
 export const F_FIX_CRC = 1;
 export const G = { ON: 1, EFFECT: 2, SPEED: 4, REACT: 8, HUE: 16, SAT: 32, VAL: 64, FX: 128 };
 export const GF_SAVE_LATER = 1;
+export const TP_VERSION = 3;
+export const TP_MASK = { CURSOR: 1, SCROLL: 2, TREMBLE: 4, DIR: 8, MOM: 16, ALL: 31 };
+/** dir bits: flip relative to the firmware's built-in orientation (needs TP version >= 2). */
+export const TP_DIR = { CURSOR_X: 1, CURSOR_Y: 2, SCROLL_V: 4, SCROLL_H: 8 };
+export const TP_FLAG = { SAVE: 1, DEFAULTS: 2 };
+export const TP_DEFAULTS = { cursor_pct: 100, scroll_pct: 100, tremble: 0, dir: 0,
+  mom_gain: 65, mom_ms: 1000, mom_curve: [255, 142, 78, 42, 22, 10, 4, 0] };
+export const TP_RANGES = { cursor_pct: [25, 400], scroll_pct: [5, 400], tremble: [0, 8],
+  mom_gain: [0, 200], mom_ms: [100, 3000], mom_curve: [0, 255] };
 
 export const CFG_VERSION = 2;
 export const NUM_LAYERS = 4;
@@ -82,6 +92,48 @@ export function parseState(p) {
 
 export function parseGlobalReply(p) {
   return { mask: p[0], on: p[1], effect: p[2], speed: p[3], react: p[4], hue: u16(p, 5), sat: p[7], val: p[8] };
+}
+
+export function parseTpReply(p) {
+  return {
+    version: p[0],
+    cursor_pct: u16(p, 1),
+    scroll_pct: u16(p, 3),
+    tremble: p[5],
+    dir: p[0] >= 2 ? p[6] & 15 : 0,
+    mom_gain: p[0] >= 3 ? p[7] : TP_DEFAULTS.mom_gain,
+    mom_ms: p[0] >= 3 ? u16(p, 8) : TP_DEFAULTS.mom_ms,
+    mom_curve: p[0] >= 3 ? Array.from({ length: 8 }, (_, i) => p[10 + i]) : [...TP_DEFAULTS.mom_curve],
+  };
+}
+
+/** TP_SET payload: mask, cursor_pct u16, scroll_pct u16, tremble u8, flags u8, dir u8,
+ *  mom_gain u8 (p8), mom_ms u16 (p9..10), mom_curve 8xu8 (p11..18). */
+export function encodeTpSet(fields = {}, flags = 0) {
+  const p = new Uint8Array(19);
+  let mask = fields.mask != null ? fields.mask : 0;
+  if (fields.cursor_pct != null && fields.mask == null) mask |= TP_MASK.CURSOR;
+  if (fields.scroll_pct != null && fields.mask == null) mask |= TP_MASK.SCROLL;
+  if (fields.tremble != null && fields.mask == null) mask |= TP_MASK.TREMBLE;
+  if (fields.dir != null && fields.mask == null) mask |= TP_MASK.DIR;
+  if ((fields.mom_gain != null || fields.mom_ms != null || fields.mom_curve != null) && fields.mask == null) mask |= TP_MASK.MOM;
+  const c = clamp(fields.cursor_pct ?? TP_DEFAULTS.cursor_pct, 25, 400);
+  p[1] = c & 0xff;
+  p[2] = (c >> 8) & 0xff;
+  const s = clamp(fields.scroll_pct ?? TP_DEFAULTS.scroll_pct, 5, 400);
+  p[3] = s & 0xff;
+  p[4] = (s >> 8) & 0xff;
+  p[5] = clamp(fields.tremble ?? TP_DEFAULTS.tremble, 0, 8);
+  p[0] = mask;
+  p[6] = flags & 0xff;
+  p[7] = (fields.dir ?? 0) & 15;
+  p[8] = clamp(fields.mom_gain ?? TP_DEFAULTS.mom_gain, 0, 200);
+  const ms = clamp(fields.mom_ms ?? TP_DEFAULTS.mom_ms, 100, 3000);
+  p[9] = ms & 0xff;
+  p[10] = (ms >> 8) & 0xff;
+  const curve = fields.mom_curve ?? TP_DEFAULTS.mom_curve;
+  for (let i = 0; i < 8; i++) p[11 + i] = clamp(curve[i] ?? 0, 0, 255);
+  return p;
 }
 
 /** SET_GLOBAL payload. fields: subset of {on,effect,speed,react,hue,sat,val,fx}. */
@@ -370,6 +422,15 @@ export class Device {
       await this.request(CMD.SET_CHUNK, encodeSetChunk(c.offset, image.subarray(c.offset, c.offset + c.n)));
       onProgress?.(++i / plan.length);
     }
+  }
+  async tpGet() {
+    const r = await this.request(CMD.TP_GET, [], { allowStatus: [ST.BAD_CMD] });
+    if (r.status === ST.BAD_CMD) return { unsupported: true };
+    return parseTpReply(r.payload);
+  }
+  async tpSet(fields, flags = 0) {
+    const r = await this.request(CMD.TP_SET, encodeTpSet(fields, flags));
+    return parseTpReply(r.payload);
   }
 }
 

@@ -58,11 +58,22 @@ function touched() {
 }
 let VIEW = 'rgb', APP = false;
 function showView(app) {
-  APP = app; const km = VIEW === 'keymap';
-  $('empty').hidden = km || app; $('main').hidden = km || !app; $('studio').hidden = !km;
+  APP = app;
+  const km = VIEW === 'keymap';
+  const tp = VIEW === 'trackpad';
+  const rgb = VIEW === 'rgb';
+  $('empty').hidden = km || app;
+  $('main').hidden = !rgb || !app;
+  $('trackpadView').hidden = !tp || !app;
+  $('studio').hidden = !km;
   document.body.classList.toggle('view-keymap', km);
-  $('btnSave').hidden = !app; $('btnUndo').hidden = !app; $('btnRedo').hidden = !app; $('btnIntro').hidden = !app; $('btnConnect').hidden = true; // status pill already shows the connection
-  $('dirty').hidden = !app || !S.dirty;
+  document.body.classList.toggle('view-trackpad', tp);
+  $('btnSave').hidden = !rgb || !app;
+  $('btnUndo').hidden = !rgb || !app;
+  $('btnRedo').hidden = !rgb || !app;
+  $('btnIntro').hidden = !rgb || !app;
+  $('btnConnect').hidden = true; // status pill already shows the connection
+  $('dirty').hidden = !rgb || !app || !S.dirty;
 }
 
 // ---------- undo / redo ----------
@@ -115,6 +126,7 @@ async function useDevice(hid) {
   try {
     await dev.open(); S.dev = dev;
     await loadAll();
+    await loadTrackpad();
     setStatus('on', (DEMO ? 'Demo keyboard' : 'Connected') + (hid.productName && !DEMO ? ' · ' + hid.productName : ''));
   } catch (e) {
     if (!S.ready) { showView(false); setLoading(false); setStatus('err', 'Connection failed'); S.dev = null; }
@@ -151,6 +163,11 @@ async function connect() {
 }
 function onDisconnected(silent) {
   stopPoll(); S.dev = null; S.ready = false; S.dirty = false;
+  tpSaved = null; tpUnsupported = false; clearTimeout(tpTimer); tpTimer = null; tpPendingMask = 0;
+  setTpDisabled(true);
+  $('tpStatus').textContent = 'Not connected';
+  $('tpStatus').className = 'chip-name';
+  $('tpNotice').hidden = true;
   setStatus('off', 'Not connected'); showView(false); setLoading(false);
   if (!silent) toast('Keyboard disconnected.', { kind: 'err', retry: connect });
 }
@@ -289,7 +306,9 @@ function fxColor(pos) {
     return { h: 0, s: 0, v: 0 };
   }
   const rad = ((fx.angle || 0) * Math.PI) / 180;
-  const proj = (x - 128) * Math.cos(rad) + (y - 90) * Math.sin(rad);
+  // gradient/wave run across the whole keyboard: left half 0..127, right half 128..255
+  const bx = isRight ? 128 + x / 2 : x / 2;
+  const proj = (bx - 128) * Math.cos(rad) + (y - 90) * Math.sin(rad);
   const t = Math.max(0, Math.min(1, (proj + 128) / 255));
   let diff = ((fx.hue2 ?? 180) - g.hue) % 360;
   if (diff > 180) diff -= 360; else if (diff < -180) diff += 360;
@@ -645,6 +664,291 @@ function bulkKeys(mutate, msg) {
   queueFull(); paintBoard(); renderKey(); touched(); toast(msg, { kind: 'info' });
 }
 
+// ---------- trackpad settings ----------
+let tpSaved = null;
+let tpUnsupported = false;
+let tpTimer = null;
+let tpPendingMask = 0;
+let tpHasDir = false;
+let tpHasMom = false;
+let tpMomCurve = [...P.TP_DEFAULTS.mom_curve];
+const MOM_PRESETS = {
+  off: { mom_gain: 0 },
+  light: { mom_gain: 45, mom_ms: 600, mom_curve: [255, 142, 78, 42, 22, 10, 4, 0] },
+  default: { mom_gain: P.TP_DEFAULTS.mom_gain, mom_ms: P.TP_DEFAULTS.mom_ms, mom_curve: P.TP_DEFAULTS.mom_curve },
+  long: { mom_gain: 85, mom_ms: 1800, mom_curve: [255, 142, 78, 42, 22, 10, 4, 0] },
+};
+const TP_DIR_IDS = [['tpDirCursorX', P.TP_DIR.CURSOR_X], ['tpDirCursorY', P.TP_DIR.CURSOR_Y],
+  ['tpDirScrollV', P.TP_DIR.SCROLL_V], ['tpDirScrollH', P.TP_DIR.SCROLL_H]];
+
+function getTpDir() {
+  return TP_DIR_IDS.reduce((d, [id, bit]) => ($(id).getAttribute('aria-checked') === 'true' ? d | bit : d), 0);
+}
+
+function tpSnap(v) {
+  return { cursor_pct: v.cursor_pct, scroll_pct: v.scroll_pct, tremble: v.tremble, dir: v.dir ?? 0,
+    mom_gain: v.mom_gain ?? P.TP_DEFAULTS.mom_gain, mom_ms: v.mom_ms ?? P.TP_DEFAULTS.mom_ms,
+    mom_curve: [...(v.mom_curve ?? P.TP_DEFAULTS.mom_curve)] };
+}
+
+function tpCurrent() {
+  return {
+    cursor_pct: Number($('tpCursor').value),
+    scroll_pct: Number($('tpScroll').value),
+    tremble: Number($('tpTremble').value),
+    dir: getTpDir(),
+    mom_gain: Number($('tpMomGain').value),
+    mom_ms: Number($('tpMomMs').value),
+    mom_curve: [...tpMomCurve],
+  };
+}
+
+function formatTremble(val) {
+  return val === 0 ? 'Off' : val + (val === 1 ? ' count' : ' counts');
+}
+
+function updateTpLabels() {
+  $('tpCursorVal').textContent = $('tpCursor').value + '%';
+  $('tpScrollVal').textContent = $('tpScroll').value + '%';
+  $('tpTrembleVal').textContent = formatTremble(Number($('tpTremble').value));
+  const mg = Number($('tpMomGain').value);
+  $('tpMomGainVal').textContent = mg === 0 ? 'Off' : mg + '%';
+  $('tpMomMsVal').textContent = $('tpMomMs').value + ' ms';
+  $('tpMomAxisEnd').textContent = $('tpMomMs').value + ' ms';
+}
+
+function setTpValues(v) {
+  if (v.cursor_pct != null) $('tpCursor').value = v.cursor_pct;
+  if (v.scroll_pct != null) $('tpScroll').value = v.scroll_pct;
+  if (v.tremble != null) $('tpTremble').value = v.tremble;
+  if (v.dir != null) TP_DIR_IDS.forEach(([id, bit]) => setSwitch($(id), v.dir & bit));
+  if (v.mom_gain != null) $('tpMomGain').value = v.mom_gain;
+  if (v.mom_ms != null) $('tpMomMs').value = v.mom_ms;
+  if (v.mom_curve) { tpMomCurve = [...v.mom_curve]; layoutMomCurve(); }
+  updateTpLabels();
+}
+
+// momentum curve editor (8 draggable points, vertical drag only)
+const SVGNS = 'http://www.w3.org/2000/svg';
+const MC = { padX: 14, padY: 14, h: 160, built: false, w: 0 };
+function mcX(i) { return MC.padX + i * (MC.w - 2 * MC.padX) / 7; }
+function mcY(v) { return MC.padY + (1 - v / 255) * (MC.h - 2 * MC.padY); }
+function svgEl(name, attrs, parent) {
+  const e = document.createElementNS(SVGNS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function buildMomCurve() {
+  const svg = $('tpMomCurve');
+  svg.textContent = '';
+  MC.grid = [0, 1, 2].map(() => svgEl('line', { class: 'mc-grid' }, svg));
+  MC.area = svgEl('polygon', { class: 'mc-area' }, svg);
+  MC.line = svgEl('polyline', { class: 'mc-line' }, svg);
+  MC.handles = tpMomCurve.map((_, i) => {
+    const g = svgEl('g', { class: 'mc-handle', tabindex: 0, role: 'slider',
+      'aria-label': 'Momentum curve point ' + (i + 1) + ' of 8', 'aria-valuemin': 0, 'aria-valuemax': 100 }, svg);
+    svgEl('circle', { class: 'mc-hit', r: 16 }, g);
+    svgEl('circle', { class: 'mc-h', r: 6 }, g);
+    const setFromY = (clientY) => {
+      const box = svg.getBoundingClientRect();
+      const y = (clientY - box.top) * (MC.h / (box.height || MC.h));
+      setMomPoint(i, Math.round((1 - (y - MC.padY) / (MC.h - 2 * MC.padY)) * 255));
+    };
+    g.addEventListener('pointerdown', (e) => {
+      if (!S.dev || tpUnsupported || !tpHasMom) return;
+      e.preventDefault(); g.focus({ preventScroll: true });
+      g.setPointerCapture(e.pointerId); g._drag = true; setFromY(e.clientY);
+    });
+    g.addEventListener('pointermove', (e) => { if (g._drag) setFromY(e.clientY); });
+    const end = (e) => { g._drag = false; if (g.hasPointerCapture?.(e.pointerId)) g.releasePointerCapture(e.pointerId); };
+    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+    g.addEventListener('keydown', (e) => {
+      if (!S.dev || tpUnsupported || !tpHasMom) return;
+      const step = e.key === 'ArrowUp' ? 5 : e.key === 'ArrowDown' ? -5 : 0;
+      if (!step) return;
+      e.preventDefault(); setMomPoint(i, tpMomCurve[i] + Math.round(step * 255 / 100));
+    });
+    return g;
+  });
+  MC.built = true;
+}
+function layoutMomCurve() {
+  const svg = $('tpMomCurve');
+  const w = Math.round(svg.getBoundingClientRect().width);
+  if (!MC.built) buildMomCurve();
+  if (w > 0 && w !== MC.w) { MC.w = w; svg.setAttribute('viewBox', `0 0 ${w} ${MC.h}`); }
+  if (!MC.w) return;
+  [0, 0.5, 1].forEach((f, k) => {
+    const y = MC.padY + f * (MC.h - 2 * MC.padY);
+    MC.grid[k].setAttribute('x1', MC.padX); MC.grid[k].setAttribute('x2', MC.w - MC.padX);
+    MC.grid[k].setAttribute('y1', y); MC.grid[k].setAttribute('y2', y);
+  });
+  const pts = tpMomCurve.map((v, i) => `${mcX(i).toFixed(1)},${mcY(v).toFixed(1)}`);
+  MC.line.setAttribute('points', pts.join(' '));
+  MC.area.setAttribute('points', `${mcX(0)},${mcY(0)} ${pts.join(' ')} ${mcX(7)},${mcY(0)}`);
+  MC.handles.forEach((g, i) => {
+    g.setAttribute('transform', `translate(${mcX(i).toFixed(1)} ${mcY(tpMomCurve[i]).toFixed(1)})`);
+    const pct = Math.round(tpMomCurve[i] / 255 * 100);
+    g.setAttribute('aria-valuenow', pct); g.setAttribute('aria-valuetext', pct + '%');
+  });
+}
+function setMomPoint(i, v) {
+  v = Math.min(255, Math.max(0, v));
+  if (v === tpMomCurve[i]) return;
+  tpMomCurve[i] = v;
+  layoutMomCurve();
+  onTpSliderInput(P.TP_MASK.MOM);
+}
+function applyMomPreset(name) {
+  const p = MOM_PRESETS[name];
+  if (!p || !S.dev || tpUnsupported || !tpHasMom) return;
+  setTpValues(p);
+  onTpSliderInput(P.TP_MASK.MOM);
+}
+
+function setTpDisabled(disabled) {
+  $('tpCursor').disabled = disabled;
+  $('tpScroll').disabled = disabled;
+  $('tpTremble').disabled = disabled;
+  TP_DIR_IDS.forEach(([id]) => { $(id).disabled = disabled || !tpHasDir; });
+  $('tpDirOld').hidden = disabled || tpHasDir;
+  const momOff = disabled || !tpHasMom;
+  $('tpMomGain').disabled = momOff;
+  $('tpMomMs').disabled = momOff;
+  $('tpMomCurve').classList.toggle('disabled', momOff);
+  $('tpMomCurve').setAttribute('aria-disabled', momOff);
+  $('tpMomCurve').querySelectorAll('.mc-handle').forEach((g) => g.setAttribute('tabindex', momOff ? -1 : 0));
+  $('tpMomPresets').querySelectorAll('button').forEach((b) => { b.disabled = momOff; });
+  $('tpMomOld').hidden = disabled || tpHasMom;
+  $('btnTpDefaults').disabled = disabled;
+  if (disabled) $('btnTpSave').disabled = true;
+}
+
+function updateTpDirty() {
+  if (tpUnsupported) {
+    $('tpStatus').textContent = 'Firmware too old';
+    $('tpStatus').className = 'pill-warn';
+    $('btnTpSave').disabled = true;
+    return;
+  }
+  if (!S.dev) {
+    $('tpStatus').textContent = 'Not connected';
+    $('tpStatus').className = 'chip-name';
+    $('btnTpSave').disabled = true;
+    return;
+  }
+  const cur = tpCurrent();
+  const isDirty = !tpSaved ||
+    cur.cursor_pct !== tpSaved.cursor_pct ||
+    cur.scroll_pct !== tpSaved.scroll_pct ||
+    cur.tremble !== tpSaved.tremble ||
+    cur.dir !== tpSaved.dir ||
+    cur.mom_gain !== tpSaved.mom_gain ||
+    cur.mom_ms !== tpSaved.mom_ms ||
+    cur.mom_curve.some((v, i) => v !== tpSaved.mom_curve[i]);
+  $('tpStatus').textContent = isDirty ? 'Unsaved changes' : 'Saved';
+  $('tpStatus').className = isDirty ? 'pill-warn' : 'chip-name';
+  $('btnTpSave').disabled = !isDirty || !S.dev;
+}
+
+function setTpUnsupported(unsupported) {
+  tpUnsupported = unsupported;
+  $('tpNotice').hidden = !unsupported;
+  setTpDisabled(unsupported);
+  updateTpDirty();
+}
+
+async function loadTrackpad() {
+  if (!S.dev) return;
+  try {
+    const res = await S.dev.tpGet();
+    if (res.unsupported) {
+      setTpUnsupported(true);
+      return;
+    }
+    tpHasDir = res.version >= 2;
+    tpHasMom = res.version >= 3;
+    setTpUnsupported(false);
+    setTpValues(res);
+    tpSaved = tpSnap(res);
+    updateTpDirty();
+  } catch (e) {
+    if (e.status === P.ST.BAD_CMD) {
+      setTpUnsupported(true);
+      return;
+    }
+    toast('Failed to load trackpad settings: ' + (e.message || e), { kind: 'err' });
+  }
+}
+
+function onTpSliderInput(maskBit) {
+  if (!S.dev || tpUnsupported) return;
+  updateTpLabels();
+  updateTpDirty();
+  tpPendingMask |= maskBit;
+  clearTimeout(tpTimer);
+  tpTimer = setTimeout(flushTpLive, 60);
+}
+
+async function flushTpLive() {
+  clearTimeout(tpTimer);
+  tpTimer = null;
+  if (!S.dev || tpUnsupported) return;
+  const mask = tpPendingMask;
+  if (!mask) return;
+  tpPendingMask = 0;
+  try {
+    await S.dev.tpSet({ mask, ...tpCurrent() }, 0);
+  } catch (e) {
+    toast('Trackpad update failed: ' + (e.message || e), { kind: 'err' });
+  }
+}
+
+async function saveTrackpad() {
+  if (!S.dev || tpUnsupported) return;
+  clearTimeout(tpTimer);
+  tpTimer = null;
+  tpPendingMask = 0;
+  let mask = P.TP_MASK.ALL;
+  if (!tpHasDir) mask &= ~P.TP_MASK.DIR;
+  if (!tpHasMom) mask &= ~P.TP_MASK.MOM;
+  const fields = { mask, ...tpCurrent() };
+  try {
+    $('btnTpSave').disabled = true;
+    const res = await S.dev.tpSet(fields, P.TP_FLAG.SAVE);
+    setTpValues(res);
+    tpSaved = tpSnap(res);
+    updateTpDirty();
+    toast('Trackpad settings saved to keyboard.');
+  } catch (e) {
+    toast('Failed to save trackpad settings: ' + (e.message || e), { kind: 'err' });
+    updateTpDirty();
+  }
+}
+
+async function resetTrackpad() {
+  if (!S.dev || tpUnsupported) return;
+  if (!(await confirmDialog({
+    title: 'Reset trackpad settings?',
+    body: 'This restores trackpad speed, tremble filter, direction and scroll momentum to factory defaults and saves them to the keyboard.',
+    confirm: 'Reset to defaults',
+    danger: true,
+  }))) return;
+  clearTimeout(tpTimer);
+  tpTimer = null;
+  tpPendingMask = 0;
+  try {
+    const res = await S.dev.tpSet({}, P.TP_FLAG.DEFAULTS);
+    setTpValues(res);
+    tpSaved = tpSnap(res);
+    updateTpDirty();
+    toast('Trackpad settings reset to defaults.');
+  } catch (e) {
+    toast('Failed to reset trackpad settings: ' + (e.message || e), { kind: 'err' });
+  }
+}
+
 // ---------- UI wiring ----------
 const pickers = {};
 function initUi() {
@@ -802,6 +1106,30 @@ function initUi() {
     else if (e.key === 'Escape' && !isPopOpen() && !$('dlg').open && S.sel.size && !typing) setSel(new Set(), null);
   });
   window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  // Trackpad UI wiring
+  $('tpCursor').addEventListener('input', () => onTpSliderInput(P.TP_MASK.CURSOR));
+  $('tpScroll').addEventListener('input', () => onTpSliderInput(P.TP_MASK.SCROLL));
+  $('tpTremble').addEventListener('input', () => onTpSliderInput(P.TP_MASK.TREMBLE));
+  TP_DIR_IDS.forEach(([id]) => {
+    $(id).onclick = () => {
+      if (!S.dev || tpUnsupported || !tpHasDir) return;
+      setSwitch($(id), $(id).getAttribute('aria-checked') !== 'true');
+      onTpSliderInput(P.TP_MASK.DIR);
+    };
+  });
+  $('tpMomGain').addEventListener('input', () => onTpSliderInput(P.TP_MASK.MOM));
+  $('tpMomMs').addEventListener('input', () => onTpSliderInput(P.TP_MASK.MOM));
+  $('tpMomPresets').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-preset]');
+    if (b) applyMomPreset(b.dataset.preset);
+  });
+  new ResizeObserver(() => layoutMomCurve()).observe($('tpMomCurve'));
+  layoutMomCurve();
+  $('btnTpSave').onclick = () => saveTrackpad();
+  $('btnTpDefaults').onclick = () => resetTrackpad();
+  updateTpLabels();
+  setTpDisabled(true);
 }
 
 // ---------- boot ----------
@@ -819,9 +1147,11 @@ async function boot() {
   initUi(); renderAll(); showView(false);
   initKeymap($('studio'));
   if (params.get('view') === 'keymap') setTimeout(() => { document.querySelector('#viewTabs [data-view=keymap]').click(); if (DEMO) document.querySelector('#studio .btn.primary')?.click(); }, 0);
+  if (params.get('view') === 'trackpad') setTimeout(() => { document.querySelector('#viewTabs [data-view=trackpad]').click(); }, 0);
   document.querySelectorAll('#viewTabs .tab').forEach((b) => { b.onclick = () => {
     VIEW = b.dataset.view; showView(APP);
     document.querySelectorAll('#viewTabs .tab').forEach((x) => x.setAttribute('aria-selected', x === b));
+    if (VIEW === 'trackpad' && S.dev) loadTrackpad();
   }; });
   if (DEMO) {
     document.title = 'Sofle RGB configurator (demo)';
