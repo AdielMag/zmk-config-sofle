@@ -98,14 +98,14 @@
         adjust_layer {
 // ----------------------------------------------------------------------------------------------------------------------------
 // | BTCLR  |  BT1    |  BT2    |   BT3   |   BT4   |   BT5   |                  |      |      |       |      |       |       |
-// |        | RGB_HUD | RGB_HUI | RGB_SAD | RGB_SAI | RGB_EFF |                  | WALK | REACT|       |      |       |       |
+// |  BOOT  | RGB_HUD | RGB_HUI | RGB_SAD | RGB_SAI | RGB_EFF |                  | WALK | REACT|       |      |       | BOOT  |
 // |        | RGB_BRD | RGB_BRI |         |         |         |                  |      |      |       |      |       |       |
 // |        |         |         |         |         |         | RGB_TOG | |      |      |      |       |      |       |       |
 //                    |         |         |         |         |         | |      |      |      |       |      |
             display-name = "adjust";
             bindings = <
 &bt BT_CLR        &bt BT_SEL 0    &bt BT_SEL 1    &bt BT_SEL 2    &bt BT_SEL 3    &bt BT_SEL 4                            &none &none &none &none &none &studio_unlock
-&none             &rgbpk RGB_HUD &rgbpk RGB_HUI &rgbpk RGB_SAD &rgbpk RGB_SAI &rgbpk RGB_EFF                         &rgbpk RGBPK_WALK &rgbpk RGBPK_REACT &none &none &none &none
+&bootloader       &rgbpk RGB_HUD &rgbpk RGB_HUI &rgbpk RGB_SAD &rgbpk RGB_SAI &rgbpk RGB_EFF                         &rgbpk RGBPK_WALK &rgbpk RGBPK_REACT &none &none &none &bootloader
 &none             &rgbpk RGB_BRD &rgbpk RGB_BRI &none           &none           &none                                   &none &none &none &none &none &none
 &none             &none           &none           &none           &none           &none            &rgbpk RGB_TOG &none  &none &none &none &none &none &none
                                   &none           &none           &none           &none            &none           &none  &none &none &none &none
