@@ -85,8 +85,8 @@ static struct {
 
 /* Low-speed precision: slow, tiny motion is scaled down (sub-count remainders kept, so nothing is
  * lost and +/-1 jitter cancels out); from PREC_FULL counts/frame on, the cursor speed applies 1:1. */
-#define PREC_LO_PCT 50
-#define PREC_FULL 6
+#define PREC_LO_PCT 75
+#define PREC_FULL 4
 
 static uint16_t precision_pct(int32_t m, uint16_t pct) {
     if (m >= PREC_FULL) {
