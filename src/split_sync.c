@@ -35,6 +35,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define CMD_BEGIN 0x02 /* a new image with this generation starts */
 #define CMD_CHUNK 0x03 /* image chunk */
 #define CMD_SAVE 0x04  /* persist the (already applied) config */
+#define CMD_FX 0x06    /* effect cfg: hue2, sat2, angle, star density/mode */
 #define CMD_PHASE 0x05 /* animation phase (u32 LE), keeps breathing/spectrum/wave in step */
 
 #define NRPOS 29 /* right-half positions that have an LED */
@@ -101,7 +102,8 @@ BUILD_ASSERT(sizeof(BEHAVIOR_NAME) <= 9, "behavior device name too long for the 
 
 static struct k_work_delayable tx_work;
 static volatile bool connected;
-static volatile uint8_t state_left, layer_left;
+static volatile uint8_t state_left, layer_left, fx_left;
+static uint32_t fx_due;
 static volatile bool full_pending, in_pass, save_pending, again_pending, rebegin;
 static uint32_t phase_due;
 static uint32_t state_due, layer_due, full_due, pass_due, again_due;
@@ -167,6 +169,21 @@ static void send_phase(void) {
     send(CMD_PHASE, w);
 }
 
+static void send_fx(void) {
+    struct rgbpk_effect_cfg f;
+    uint8_t w[8] = {0};
+
+    rgbpk_get_fx(&f);
+    w[0] = f.hue2;
+    w[1] = f.hue2 >> 8;
+    w[2] = f.sat2;
+    w[3] = f.angle;
+    w[4] = f.angle >> 8;
+    w[5] = f.star_density;
+    w[6] = f.star_mode;
+    send(CMD_FX, w);
+}
+
 static void send_layer(void) {
     uint8_t w[8] = {0};
 
@@ -230,7 +247,7 @@ static void send_chunk(void) {
 
 static void tx_fn(struct k_work *work) {
     if (!connected) {
-        state_left = layer_left = 0;
+        state_left = layer_left = fx_left = 0;
         full_pending = in_pass = save_pending = again_pending = rebegin = false;
         return;
     }
@@ -249,6 +266,11 @@ static void tx_fn(struct k_work *work) {
         send_state();
         if (--state_left) {
             state_due = now + REPEAT_MS;
+        }
+    } else if (fx_left && due(now, fx_due)) {
+        send_fx();
+        if (--fx_left) {
+            fx_due = now + REPEAT_MS;
         }
     } else if (layer_left && due(now, layer_due)) {
         send_layer();
@@ -278,7 +300,7 @@ static void tx_fn(struct k_work *work) {
         send(CMD_SAVE, w);
     }
 
-    if (state_left || layer_left || full_pending || in_pass || save_pending) {
+    if (state_left || layer_left || fx_left || full_pending || in_pass || save_pending) {
         kick(GAP_MS);
     } else if (due(now, phase_due)) {
         send_phase();
@@ -293,6 +315,15 @@ static void tx_fn(struct k_work *work) {
 
         kick(rem > 0 ? rem : 1);
     }
+}
+
+void rgbpk_split_sync_fx(void) {
+    if (!connected) {
+        return;
+    }
+    fx_left = 2;
+    fx_due = k_uptime_get_32() + 40;
+    kick(40);
 }
 
 void rgbpk_split_sync_state(void) {
@@ -386,6 +417,7 @@ static int split_sync_init(void) {
 SYS_INIT(split_sync_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
 
 #else /* no &rgbpk behavior node: nothing to sync */
+void rgbpk_split_sync_fx(void) {}
 void rgbpk_split_sync_state(void) {}
 void rgbpk_split_sync_config(void) {}
 void rgbpk_split_notify_saved(void) {}
@@ -503,6 +535,18 @@ static void rx_process(uint8_t cmd, const uint8_t w[8]) {
     case CMD_SAVE:
         (void)rgbpk_save();
         break;
+    case CMD_FX: {
+        struct rgbpk_effect_cfg f;
+
+        rgbpk_get_fx(&f);
+        f.hue2 = w[0] | (w[1] << 8);
+        f.sat2 = w[2];
+        f.angle = w[3] | (w[4] << 8);
+        f.star_density = w[5];
+        f.star_mode = w[6];
+        (void)rgbpk_set_fx(&f);
+        break;
+    }
     case CMD_PHASE:
         rgbpk_effects_anim_set(w[0] | (w[1] << 8) | (w[2] << 16) | ((uint32_t)w[3] << 24));
         break;
@@ -532,7 +576,7 @@ int rgbpk_split_rx(uint32_t param1, uint32_t param2, uint8_t pos) {
     uint8_t cmd = (param1 >> 24) & 0x3F;
     struct rx_msg m;
 
-    if (cmd > CMD_PHASE) {
+    if (cmd > CMD_FX) {
         return -ENOTSUP;
     }
     m.cmd = cmd;

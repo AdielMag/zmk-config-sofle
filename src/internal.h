@@ -65,10 +65,12 @@ void rgbpk_engine_set_layer_mask(uint32_t mask);
 /* split_sync.c (Phase 4): central -> peripheral sync, see docs/PROTOCOL.md "Split sync".
  * The notify calls are no-ops on non-central builds. */
 #if IS_ENABLED(CONFIG_RGBPK_SPLIT_SYNC) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+void rgbpk_split_sync_fx(void);      /* effect colours/angle changed */
 void rgbpk_split_sync_state(void);   /* global settings + layer mask changed */
 void rgbpk_split_sync_config(void);  /* key table / layer config / everything changed */
 void rgbpk_split_notify_saved(void); /* config was persisted: peripheral persists too */
 #else
+static inline void rgbpk_split_sync_fx(void) {}
 static inline void rgbpk_split_sync_state(void) {}
 static inline void rgbpk_split_sync_config(void) {}
 static inline void rgbpk_split_notify_saved(void) {}

@@ -390,6 +390,6 @@ int rgbpk_set_fx(const struct rgbpk_effect_cfg *fx) {
     rgbpk_cfg_init();
     rgbpk_cfg.fx = *fx;
     rgbpk_engine_refresh();
-    rgbpk_split_sync_state();
+    rgbpk_split_sync_fx();
     return 0;
 }
