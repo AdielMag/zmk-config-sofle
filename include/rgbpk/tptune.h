@@ -11,6 +11,7 @@
 #define TPTUNE_PCT_MIN 25
 #define TPTUNE_PCT_MAX 400
 #define TPTUNE_PCT_DEFAULT 100
+#define TPTUNE_SCROLL_DEFAULT 50 /* overlay scroll-sensitivity is 100 (no driver truncation) */
 #define TPTUNE_TREMBLE_MAX 8
 #define TPTUNE_TREMBLE_DEFAULT 2
 

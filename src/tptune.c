@@ -40,7 +40,7 @@ static struct k_spinlock lock;
 static struct tptune_cfg cfg = {
     .version = TPTUNE_VERSION,
     .cursor_pct = TPTUNE_PCT_DEFAULT,
-    .scroll_pct = TPTUNE_PCT_DEFAULT,
+    .scroll_pct = TPTUNE_SCROLL_DEFAULT,
     .tremble = TPTUNE_TREMBLE_DEFAULT,
 };
 
@@ -50,7 +50,7 @@ static struct {
     int64_t window_start; /* 0 = no window */
     int64_t last_event;
     int32_t rem_x, rem_y, rem_w, rem_h; /* percent-scaling remainders */
-    bool frame_release;  /* decision taken at X, applied at Y */
+    bool frame_release;  /* decision taken at X; Y re-decides if X held */
     bool frame_valid;
     bool x_sent;         /* X of this frame passed a nonzero value */
 } st;
@@ -69,7 +69,7 @@ static bool pct_ok(uint16_t p) { return p >= TPTUNE_PCT_MIN && p <= TPTUNE_PCT_M
 void tptune_defaults(struct tptune_cfg *out) {
     out->version = TPTUNE_VERSION;
     out->cursor_pct = TPTUNE_PCT_DEFAULT;
-    out->scroll_pct = TPTUNE_PCT_DEFAULT;
+    out->scroll_pct = TPTUNE_SCROLL_DEFAULT;
     out->tremble = TPTUNE_TREMBLE_DEFAULT;
 }
 
@@ -214,12 +214,16 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
                         st.window_start = now;
                     }
                 }
+                bool x_released = false;
+
                 if (is_x) {
                     st.frame_release = gate_decide(now, cfg.tremble);
                     st.frame_valid = true;
                     release = st.frame_release;
                 } else {
-                    release = st.frame_valid ? st.frame_release : gate_decide(now, cfg.tremble);
+                    /* re-decide with this frame's Y included (X ran before Y was known) */
+                    x_released = st.frame_valid && st.frame_release;
+                    release = x_released || gate_decide(now, cfg.tremble);
                     st.frame_valid = false;
                 }
                 if (release) {
@@ -229,9 +233,13 @@ static int tptune_handle_event(const struct device *dev, struct input_event *ev,
                     } else {
                         v = st.ay;
                         st.ay = 0;
-                        st.ax = 0; /* X was already emitted (or is empty) this frame */
-                        st.window_start = 0;
-                        st.sumabs = 0;
+                        if (x_released || st.ax == 0) {
+                            st.ax = 0; /* X already emitted (or empty) this frame */
+                            st.window_start = 0;
+                            st.sumabs = 0;
+                        } else {
+                            st.sumabs = abs(st.ax); /* X held for a later frame */
+                        }
                     }
                 } else {
                     v = 0;

@@ -270,7 +270,9 @@ static uint8_t handle(const uint8_t *rq) {
                 }
                 tptune_reset();
                 tptune_set(mask & 0x07, &c);
-                tptune_save();
+                if (tptune_save()) {
+                    return RGBPK_ST_FAILED;
+                }
             } else {
                 if (tptune_set(mask & 0x07, &c)) {
                     return RGBPK_ST_INVALID;
