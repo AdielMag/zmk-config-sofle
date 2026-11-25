@@ -18,6 +18,14 @@ if(CONFIG_RGBPK)
   endif()
 endif()
 
+# Live trackpad tuning input processor (left/central only: the node exists only in sofle_left.overlay)
+if(CONFIG_SOFLE_TPTUNE)
+  zephyr_library_named(sofle_tptune)
+  zephyr_library_include_directories(${CMAKE_SOURCE_DIR}/include) # ZMK app headers
+  zephyr_library_include_directories(include)
+  zephyr_library_sources(src/tptune.c)
+endif()
+
 # Battery fixes: fresh level after USB unplug; right half tells the left it's charging (src/batt_fix.c)
 if(CONFIG_SOFLE_BATT_FIX)
   zephyr_library_named(sofle_batt_fix)

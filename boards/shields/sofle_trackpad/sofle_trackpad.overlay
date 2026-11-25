@@ -36,6 +36,21 @@
         sensitivity = <100>;
         scroll-sensitivity = <50>;
 
+        /* Chip-side tuning (written once at driver init; needs a right-half reflash to change). */
+        /* IIR + MAV + ALP on, dynamic IIR (not fixed): less lag than the 0x0F default, still smooth. */
+        filter-settings = <0x0B>;
+        /* Two-finger scroll: fingers must travel this many pixels before scrolling starts.
+         * Small value = starts almost immediately instead of after a ~1 s hold. */
+        scroll-initial-distance = <10>;
+        /* Max deviation from a straight line (degrees) still treated as a scroll; wider = more forgiving. */
+        scroll-angle = <45>;
+        /* Report every 10 ms (100 Hz) while touched: smoother cursor and quicker gesture response. */
+        report-rate-active = <10>;
+        /* Taps: a finger down longer than this (ms) is not a tap; short so a tap never delays scroll/hold. */
+        tap-time = <150>;
+        /* Press-and-hold (drag) needs this many ms of hold; keep it above tap-time. */
+        hold-time = <300>;
+
         single-tap;      /* tap = left click */
         two-finger-tap;  /* two-finger tap = right click */
         press-and-hold;  /* hold = drag */

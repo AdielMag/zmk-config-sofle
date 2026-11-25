@@ -76,6 +76,13 @@ config RGBPK_SPLIT_SYNC
 
 endif # RGBPK
 
+config SOFLE_TPTUNE
+    bool "Live trackpad tuning input processor (cursor/scroll speed, tremble gate)"
+    default y
+    depends on DT_HAS_ZMK_INPUT_PROCESSOR_TPTUNE_ENABLED
+    help
+      Built only where the zmk,input-processor-tptune node exists (left/central overlay).
+
 config SOFLE_BATT_FIX
     bool "Fresh battery level after USB unplug (+ right-half charging flag)"
     default y if ZMK_BATTERY_REPORTING && SOC_NRF52840

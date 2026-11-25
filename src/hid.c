@@ -29,6 +29,9 @@
 #include <raw_hid/events.h> /* from zmk-nice-oled */
 
 #include <rgbpk/proto.h>
+#if IS_ENABLED(CONFIG_SOFLE_TPTUNE)
+#include <rgbpk/tptune.h>
+#endif
 
 #include "internal.h"
 
@@ -246,6 +249,45 @@ static uint8_t handle(const uint8_t *rq) {
 
     case RGBPK_CMD_WALK:
         return rgbpk_walk() ? RGBPK_ST_FAILED : RGBPK_ST_OK;
+
+#if IS_ENABLED(CONFIG_SOFLE_TPTUNE)
+    case RGBPK_CMD_TP_GET:
+    case RGBPK_CMD_TP_SET: {
+        struct tptune_cfg c;
+
+        if (rq[1] == RGBPK_CMD_TP_SET) {
+            uint8_t mask = in[0];
+            uint8_t flags = in[6];
+
+            c.version = TPTUNE_VERSION;
+            c.cursor_pct = sys_get_le16(&in[1]);
+            c.scroll_pct = sys_get_le16(&in[3]);
+            c.tremble = in[5];
+            if (flags & RGBPK_TP_F_DEFAULTS) {
+                /* validate the masked values first: invalid => nothing changes */
+                if (tptune_set(mask & 0x07, &c) == -EINVAL) {
+                    return RGBPK_ST_INVALID;
+                }
+                tptune_reset();
+                tptune_set(mask & 0x07, &c);
+                tptune_save();
+            } else {
+                if (tptune_set(mask & 0x07, &c)) {
+                    return RGBPK_ST_INVALID;
+                }
+                if ((flags & RGBPK_TP_F_SAVE) && tptune_save()) {
+                    return RGBPK_ST_FAILED;
+                }
+            }
+        }
+        tptune_get(&c);
+        out[0] = c.version;
+        sys_put_le16(c.cursor_pct, &out[1]);
+        sys_put_le16(c.scroll_pct, &out[3]);
+        out[5] = c.tremble;
+        return RGBPK_ST_OK;
+    }
+#endif
 
     default:
         return RGBPK_ST_BAD_CMD;

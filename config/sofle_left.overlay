@@ -14,8 +14,15 @@
         };
     };
 
+    /* live-tunable cursor/scroll speed + tremble gate (src/tptune.c), settings over raw HID */
+    tptune: tptune {
+        compatible = "zmk,input-processor-tptune";
+        #input-processor-cells = <0>;
+    };
+
     tps65_listener: tps65_listener {
         compatible = "zmk,input-listener";
         device = <&tps65_split>;
+        input-processors = <&tptune>;
     };
 };

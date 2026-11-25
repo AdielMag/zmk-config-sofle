@@ -29,6 +29,8 @@ enum rgbpk_cmd {
     RGBPK_CMD_GET_STATE = 0x08,
     RGBPK_CMD_SET_KEY = 0x09,
     RGBPK_CMD_WALK = 0x0A,
+    RGBPK_CMD_TP_GET = 0x0B, /* trackpad tuning (left/central only) */
+    RGBPK_CMD_TP_SET = 0x0C,
 };
 
 enum rgbpk_status {
@@ -56,3 +58,11 @@ enum rgbpk_status {
 #define RGBPK_G_FX 0x80
 /* SET_GLOBAL: payload[9] flags (request) */
 #define RGBPK_GF_SAVE_LATER 0x01 /* also schedule the debounced (5 s) save */
+
+/* TP_SET: payload[0] mask bits */
+#define RGBPK_TP_M_CURSOR 0x01
+#define RGBPK_TP_M_SCROLL 0x02
+#define RGBPK_TP_M_TREMBLE 0x04
+/* TP_SET: payload[6] flags */
+#define RGBPK_TP_F_SAVE 0x01     /* persist now (settings key tp/cfg) */
+#define RGBPK_TP_F_DEFAULTS 0x02 /* reset all to defaults first, then apply mask, then save */
