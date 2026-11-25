@@ -60,8 +60,8 @@
         /* Press-and-hold (drag) needs this many ms of hold; keep it above tap-time. */
         hold-time = <300>;
 
-        single-tap;      /* tap = left click */
-        two-finger-tap;  /* two-finger tap = right click */
+        /* Taps (1 finger = left, 2 = right click) are detected by the driver on lift; the chip's
+         * own tap recognizer missed quick taps and clicked after slides, so it is off. */
         press-and-hold;  /* hold = drag */
         scroll;          /* two-finger scroll */
         /* swipes/zoom left out: ZMK v0.3's input listener drops those event codes. */
