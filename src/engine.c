@@ -191,6 +191,18 @@ static uint32_t apply_layers(struct led_rgb *px) {
     return excl;
 }
 
+/* Per-half channel trim (Kconfig): the LEDs of the two halves come from different batches, so the
+ * same blue looks different. Applied to the final pixels only; saved config is untouched. */
+static void apply_trim(void) {
+#if CONFIG_RGBPK_TRIM_R != 100 || CONFIG_RGBPK_TRIM_G != 100 || CONFIG_RGBPK_TRIM_B != 100
+    for (int i = 0; i < STRIP_NUM_PIXELS; i++) {
+        pixels[i].r = (uint8_t)(pixels[i].r * CONFIG_RGBPK_TRIM_R / 100);
+        pixels[i].g = (uint8_t)(pixels[i].g * CONFIG_RGBPK_TRIM_G / 100);
+        pixels[i].b = (uint8_t)(pixels[i].b * CONFIG_RGBPK_TRIM_B / 100);
+    }
+#endif
+}
+
 static void write_black(void) {
     memset(pixels, 0, sizeof(pixels));
     int err = led_strip_update_rgb(strip, pixels, STRIP_NUM_PIXELS);
@@ -259,6 +271,7 @@ static void render(struct k_work *work) {
         }
     }
 
+    apply_trim();
     int err = led_strip_update_rgb(strip, pixels, STRIP_NUM_PIXELS);
     if (err < 0) {
         LOG_ERR("rgbpk: strip update failed (%d)", err);

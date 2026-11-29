@@ -19,6 +19,21 @@ config RGBPK_BRT_MAX
     range 1 100
     default 40
 
+config RGBPK_TRIM_R
+    int "Red channel gain trim (percent of normal), to match LED batches between halves"
+    range 0 100
+    default 100
+
+config RGBPK_TRIM_G
+    int "Green channel gain trim (percent)"
+    range 0 100
+    default 100
+
+config RGBPK_TRIM_B
+    int "Blue channel gain trim (percent)"
+    range 0 100
+    default 100
+
 config RGBPK_FPS
     int "Render frames per second while LEDs are on"
     range 5 60
