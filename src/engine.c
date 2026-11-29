@@ -31,7 +31,6 @@
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keymap.h>
 #include <zmk/workqueue.h>
-#include <drivers/ext_power.h>
 
 #include "internal.h"
 
@@ -470,30 +469,6 @@ ZMK_SUBSCRIPTION(rgbpk, zmk_activity_state_changed);
 
 /* ---- init ---- */
 
-/* ZMK saves the ext_power state in flash and its deep-sleep path suspends the device (pin low).
- * If that "off" ever gets saved, every later boot (not just the wake) comes up with the LED
- * supply cut and the lights stay dark; only the EP_ON key fixed it. Nothing here ever wants the
- * supply off (idle only blanks pixels), so a short while after boot, once flash settings are
- * loaded, switch it back on and redraw. */
-static void power_guard_fn(struct k_work *work) {
-    static bool relit;
-    const struct device *ep = device_get_binding("EXT_POWER");
-
-    if (relit) {
-        kick();
-        return;
-    }
-    if (ep != NULL && ext_power_get(ep) <= 0) {
-        LOG_WRN("rgbpk: ext_power was off at boot, switching it on");
-        ext_power_enable(ep);
-        relit = true;
-        k_work_reschedule(k_work_delayable_from_work(work), K_MSEC(150)); /* LED supply ramp */
-        return;
-    }
-    kick();
-}
-static K_WORK_DELAYABLE_DEFINE(power_guard_work, power_guard_fn);
-
 static int rgbpk_init(void) {
     const struct device *dev = DEVICE_DT_GET(STRIP_CHOSEN);
 
@@ -514,7 +489,6 @@ static int rgbpk_init(void) {
 
     strip = dev;
     kick();
-    k_work_schedule(&power_guard_work, K_SECONDS(2));
     return 0;
 }
 
