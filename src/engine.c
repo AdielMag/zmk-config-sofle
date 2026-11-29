@@ -191,18 +191,27 @@ static uint32_t apply_layers(struct led_rgb *px) {
     return excl;
 }
 
-/* Per-half channel trim (Kconfig): the LEDs of the two halves come from different batches, so the
- * same blue looks different. Applied to the final pixels only; saved config is untouched. */
+/* Per-half colour calibration (Studio "Color calibration"). The LEDs of the two halves come from
+ * different batches, so the same colour looks different. fx.reserved[0..2] = left R,G,B and
+ * [3..5] = right R,G,B, each a signed offset from 100 % (0 = unchanged, -100..+100 = 0..200 %).
+ * The central is the left half, the peripheral is the right half. Applied to the final pixels, so
+ * effects, layers and keypress colours all shift together; the saved colours are untouched. */
 static void apply_trim(void) {
-#if CONFIG_RGBPK_TRIM_R != 100 || CONFIG_RGBPK_TRIM_G != 100 || CONFIG_RGBPK_TRIM_B != 100 || \
-    CONFIG_RGBPK_MIX_B_TO_R != 0
-    for (int i = 0; i < STRIP_NUM_PIXELS; i++) {
-        pixels[i].r = (uint8_t)MIN(255, pixels[i].r * CONFIG_RGBPK_TRIM_R / 100 +
-                                            pixels[i].b * CONFIG_RGBPK_MIX_B_TO_R / 100);
-        pixels[i].g = (uint8_t)(pixels[i].g * CONFIG_RGBPK_TRIM_G / 100);
-        pixels[i].b = (uint8_t)(pixels[i].b * CONFIG_RGBPK_TRIM_B / 100);
-    }
+#if defined(CONFIG_ZMK_SPLIT) && !defined(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    const int8_t *t = (const int8_t *)&rgbpk_cfg.fx.reserved[3];
+#else
+    const int8_t *t = (const int8_t *)&rgbpk_cfg.fx.reserved[0];
 #endif
+    if (t[0] == 0 && t[1] == 0 && t[2] == 0) {
+        return;
+    }
+    int gr = 100 + t[0], gg = 100 + t[1], gb = 100 + t[2];
+
+    for (int i = 0; i < STRIP_NUM_PIXELS; i++) {
+        pixels[i].r = (uint8_t)MIN(255, pixels[i].r * gr / 100);
+        pixels[i].g = (uint8_t)MIN(255, pixels[i].g * gg / 100);
+        pixels[i].b = (uint8_t)MIN(255, pixels[i].b * gb / 100);
+    }
 }
 
 static void write_black(void) {

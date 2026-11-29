@@ -36,6 +36,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define CMD_CHUNK 0x03 /* image chunk */
 #define CMD_SAVE 0x04  /* persist the (already applied) config */
 #define CMD_FX 0x06    /* effect cfg: hue2, sat2, angle, star density/mode */
+#define CMD_TRIM 0x07  /* right-half colour calibration: R,G,B gain offsets (int8) */
 #define CMD_PHASE 0x05 /* animation phase (u32 LE), keeps breathing/spectrum/wave in step */
 
 #define NRPOS 29 /* right-half positions that have an LED */
@@ -182,6 +183,11 @@ static void send_fx(void) {
     w[5] = f.star_density;
     w[6] = f.star_mode;
     send(CMD_FX, w);
+    memset(w, 0, sizeof(w));
+    w[0] = f.reserved[3]; /* right half's own R,G,B calibration */
+    w[1] = f.reserved[4];
+    w[2] = f.reserved[5];
+    send(CMD_TRIM, w);
 }
 
 static void send_layer(void) {
@@ -550,6 +556,16 @@ static void rx_process(uint8_t cmd, const uint8_t w[8]) {
         (void)rgbpk_set_fx(&f);
         break;
     }
+    case CMD_TRIM: {
+        struct rgbpk_effect_cfg f;
+
+        rgbpk_get_fx(&f);
+        f.reserved[3] = w[0];
+        f.reserved[4] = w[1];
+        f.reserved[5] = w[2];
+        (void)rgbpk_set_fx(&f);
+        break;
+    }
     case CMD_PHASE: {
         uint32_t a = w[0] | (w[1] << 8) | (w[2] << 16) | ((uint32_t)w[3] << 24);
 
@@ -587,7 +603,7 @@ int rgbpk_split_rx(uint32_t param1, uint32_t param2, uint8_t pos) {
     uint8_t cmd = (param1 >> 24) & 0x3F;
     struct rx_msg m;
 
-    if (cmd > CMD_FX) {
+    if (cmd > CMD_TRIM) {
         return -ENOTSUP;
     }
     m.cmd = cmd;
