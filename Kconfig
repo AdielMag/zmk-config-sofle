@@ -34,6 +34,11 @@ config RGBPK_TRIM_B
     range 0 100
     default 100
 
+config RGBPK_MIX_B_TO_R
+    int "Add this percent of the blue channel to red (shifts a cyan-looking blue LED toward violet)"
+    range 0 100
+    default 0
+
 config RGBPK_FPS
     int "Render frames per second while LEDs are on"
     range 5 60

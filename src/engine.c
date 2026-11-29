@@ -194,9 +194,11 @@ static uint32_t apply_layers(struct led_rgb *px) {
 /* Per-half channel trim (Kconfig): the LEDs of the two halves come from different batches, so the
  * same blue looks different. Applied to the final pixels only; saved config is untouched. */
 static void apply_trim(void) {
-#if CONFIG_RGBPK_TRIM_R != 100 || CONFIG_RGBPK_TRIM_G != 100 || CONFIG_RGBPK_TRIM_B != 100
+#if CONFIG_RGBPK_TRIM_R != 100 || CONFIG_RGBPK_TRIM_G != 100 || CONFIG_RGBPK_TRIM_B != 100 || \
+    CONFIG_RGBPK_MIX_B_TO_R != 0
     for (int i = 0; i < STRIP_NUM_PIXELS; i++) {
-        pixels[i].r = (uint8_t)(pixels[i].r * CONFIG_RGBPK_TRIM_R / 100);
+        pixels[i].r = (uint8_t)MIN(255, pixels[i].r * CONFIG_RGBPK_TRIM_R / 100 +
+                                            pixels[i].b * CONFIG_RGBPK_MIX_B_TO_R / 100);
         pixels[i].g = (uint8_t)(pixels[i].g * CONFIG_RGBPK_TRIM_G / 100);
         pixels[i].b = (uint8_t)(pixels[i].b * CONFIG_RGBPK_TRIM_B / 100);
     }
