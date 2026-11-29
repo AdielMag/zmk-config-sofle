@@ -10,8 +10,9 @@ function eq(a, b, msg) {
 export function mockHid(image) {
   const et = new EventTarget();
   const staged = new Uint8Array(P.CFG_SIZE);
+  const tpConfig = { ...P.TP_DEFAULTS, mom_curve: [...P.TP_DEFAULTS.mom_curve] };
   const hid = {
-    opened: false, sent: [], dropFirst: 0,
+    opened: false, sent: [], dropFirst: 0, et,
     open: async () => { hid.opened = true; }, close: async () => { hid.opened = false; },
     addEventListener: (...a) => et.addEventListener(...a), removeEventListener: (...a) => et.removeEventListener(...a),
     sendReport: async (id, data) => {
@@ -28,7 +29,27 @@ export function mockHid(image) {
         const off = data[4] | (data[5] << 8), n = data[6]; staged.set(data.subarray(7, 7 + n), off);
         p[0] = off & 255; p[1] = off >> 8; p[2] = n;
       } else if (cmd === P.CMD.GET_STATE) p.set([3, 0, 0, 0, 1, 1, 0]);
-      else status = 1;
+      else if (cmd === P.CMD.TP_GET) {
+        p[0] = 3;
+        p[1] = tpConfig.cursor_pct & 255; p[2] = tpConfig.cursor_pct >> 8;
+        p[3] = tpConfig.scroll_pct & 255; p[4] = tpConfig.scroll_pct >> 8;
+        p[5] = tpConfig.tremble; p[6] = tpConfig.dir;
+        p[7] = tpConfig.mom_gain; p[8] = tpConfig.mom_ms & 255; p[9] = tpConfig.mom_ms >> 8;
+        for (let i = 0; i < 8; i++) p[10 + i] = tpConfig.mom_curve[i];
+      } else if (cmd === P.CMD.TP_SET) {
+        const m = data[4];
+        if (m & 1) tpConfig.cursor_pct = data[5] | (data[6] << 8);
+        if (m & 2) tpConfig.scroll_pct = data[7] | (data[8] << 8);
+        if (m & 4) tpConfig.tremble = data[9];
+        if (m & 8) tpConfig.dir = data[11];
+        if (m & 16) { tpConfig.mom_gain = data[12]; tpConfig.mom_ms = data[13] | (data[14] << 8); tpConfig.mom_curve = Array.from(data.subarray(15, 23)); }
+        p[0] = 3;
+        p[1] = tpConfig.cursor_pct & 255; p[2] = tpConfig.cursor_pct >> 8;
+        p[3] = tpConfig.scroll_pct & 255; p[4] = tpConfig.scroll_pct >> 8;
+        p[5] = tpConfig.tremble; p[6] = tpConfig.dir;
+        p[7] = tpConfig.mom_gain; p[8] = tpConfig.mom_ms & 255; p[9] = tpConfig.mom_ms >> 8;
+        for (let i = 0; i < 8; i++) p[10 + i] = tpConfig.mom_curve[i];
+      } else status = 1;
       const r = new Uint8Array(32); r.set([P.MAGIC, cmd, seq, status]); r.set(p, 4);
       setTimeout(() => emit(et, r), 1);
     },
@@ -63,10 +84,19 @@ export const tests = [
     const p = P.encodeSetGlobal({ hue: 300, val: 40 }, true); eq([p[0], p[5], p[6], p[8], p[9]], [0x10 | 0x40, 300 & 255, 1, 40, 1]);
     eq(P.encodeSetGlobal({ on: 1, effect: 3, speed: 2, react: 4, sat: 7 })[0], 1 | 2 | 4 | 8 | 32);
   }],
+  ['colour calibration bytes', () => {
+    const t = [-20, 0, 35, 100, -100, 5];
+    const p = P.encodeSetGlobal({ fx: { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0, trim: t } });
+    eq(p.length, 23); eq([...p.slice(17, 23)].map((v) => (v << 24) >> 24), t);
+    eq(P.normTrim([500, -500, 1.4, undefined]), [100, -100, 1, 0, 0, 0]);
+    const c = P.defaultConfig(); c.fx.trim = t;
+    eq(P.unpackConfig(P.packConfig(c)).fx.trim, t);
+    eq(P.unpackConfig(P.packConfig(P.defaultConfig())).fx.trim, [0, 0, 0, 0, 0, 0]);
+  }],
   ['config pack/unpack round trip + CRC', () => {
     const c = P.defaultConfig();
     c.g = { on: 1, effect: 5, speed: 4, react: 2, hue: 333, sat: 80, val: 30 };
-    c.fx = { hue2: 270, sat2: 90, angle: 45, star_density: 8, star_mode: 2 };
+    c.fx = { hue2: 270, sat2: 90, angle: 45, star_density: 8, star_mode: 2, trim: [-20, 0, 35, 100, -100, 5] };
     c.layers[0] = { react: 0xff, decay: 60, ripple_speed: 0, flags: 0, hue: 120, sat: 100, val: 30 };
     c.keys[3][59] = { mode: 3, hue: 359, sat: 1, val: 2 }; c.keys[1][0] = { mode: 2, hue: 128, sat: 50, val: 100 };
     const b = P.packConfig(c); eq(b.length, 1004); eq(P.checkConfigImage(b), null);
@@ -105,6 +135,55 @@ export const tests = [
     const d = new P.Device(hid); await d.open();
     const c = P.defaultConfig(); c.keys[1][3] = { mode: 1, hue: 1, sat: 2, val: 3 }; const out = P.packConfig(c);
     await d.writeRange(out, 0, out.length); eq([...hid.staged], [...out]);
+  }],
+  ['TP encode/decode and limits', () => {
+    const enc = P.encodeTpSet({ cursor_pct: 150, scroll_pct: 80, tremble: 4, dir: P.TP_DIR.SCROLL_V }, P.TP_FLAG.SAVE);
+    eq(enc[0], P.TP_MASK.ALL & ~P.TP_MASK.MOM);
+    eq(enc[7], P.TP_DIR.SCROLL_V);
+    eq(enc[1] | (enc[2] << 8), 150);
+    eq(enc[3] | (enc[4] << 8), 80);
+    eq(enc[5], 4);
+    eq(enc[6], P.TP_FLAG.SAVE);
+    const parsed = P.parseTpReply(new Uint8Array([1, 150, 0, 80, 0, 4, 9]));
+    eq(parsed, { version: 1, cursor_pct: 150, scroll_pct: 80, tremble: 4, dir: 0, mom_gain: 65, mom_ms: 1000, mom_curve: [255, 142, 78, 42, 22, 10, 4, 0] });
+    eq(P.parseTpReply(new Uint8Array([2, 150, 0, 80, 0, 4, 5])).dir, 5);
+    // momentum
+    const m = P.encodeTpSet({ mom_gain: 80, mom_ms: 1200, mom_curve: [255, 215, 175, 135, 95, 60, 28, 0] });
+    eq(m.length, 19); eq(m[0], P.TP_MASK.MOM); eq(m[8], 80); eq(m[9] | (m[10] << 8), 1200);
+    eq([...m.subarray(11, 19)], [255, 215, 175, 135, 95, 60, 28, 0]);
+    eq(P.encodeTpSet({ cursor_pct: 100 })[0], P.TP_MASK.CURSOR);
+    const mc = P.encodeTpSet({ mom_gain: 999, mom_ms: 5, mom_curve: [300, -4] });
+    eq(mc[8], 200); eq(mc[9] | (mc[10] << 8), 100); eq(mc[11], 255); eq(mc[12], 0);
+    const v3 = P.parseTpReply(new Uint8Array([3, 150, 0, 80, 0, 4, 5, 120, 0xb0, 0x04, 1, 2, 3, 4, 5, 6, 7, 8]));
+    eq(v3.mom_gain, 120); eq(v3.mom_ms, 1200); eq(v3.mom_curve, [1, 2, 3, 4, 5, 6, 7, 8]);
+    eq(P.parseTpReply(new Uint8Array([2, 150, 0, 80, 0, 4, 5])).mom_ms, 1000);
+    const clamped = P.encodeTpSet({ cursor_pct: 10, scroll_pct: 900, tremble: 99 });
+    eq(clamped[1] | (clamped[2] << 8), 25);
+    eq(clamped[3] | (clamped[4] << 8), 400);
+    eq(clamped[5], 8);
+  }],
+  ['Device: trackpad get/set and BAD_CMD handling', async () => {
+    const hid = mockHid(P.packConfig(P.defaultConfig()));
+    const d = new P.Device(hid); await d.open();
+    const tp1 = await d.tpGet();
+    eq(tp1, { version: 3, cursor_pct: 100, scroll_pct: 100, tremble: 0, dir: 0, mom_gain: 65, mom_ms: 1000, mom_curve: [255, 142, 78, 42, 22, 10, 4, 0] });
+    const tp2 = await d.tpSet({ cursor_pct: 220, mask: P.TP_MASK.CURSOR });
+    eq(tp2.cursor_pct, 220);
+    const tp3 = await d.tpSet({ dir: P.TP_DIR.SCROLL_V | P.TP_DIR.CURSOR_X, mask: P.TP_MASK.DIR });
+    eq(tp3.dir, 5); eq(tp3.cursor_pct, 220);
+    const tp4 = await d.tpSet({ mom_gain: 100, mom_ms: 1500, mom_curve: [255, 200, 150, 100, 60, 30, 10, 0], mask: P.TP_MASK.MOM });
+    eq(tp4.mom_gain, 100); eq(tp4.mom_ms, 1500); eq(tp4.mom_curve, [255, 200, 150, 100, 60, 30, 10, 0]);
+    eq(tp4.dir, 5); eq(tp4.cursor_pct, 220);
+    const oldHid = mockHid(P.packConfig(P.defaultConfig()));
+    oldHid.sendReport = async (id, data) => {
+      const [, cmd, seq] = data;
+      const r = new Uint8Array(32); r.set([P.MAGIC, cmd, seq, P.ST.BAD_CMD]);
+      setTimeout(() => emit(oldHid.et, r), 1);
+    };
+    const dOld = new P.Device(oldHid); await dOld.open();
+    const res = await dOld.tpGet();
+    eq(res.unsupported, true);
+    await d.close(); await dOld.close();
   }],
 ];
 

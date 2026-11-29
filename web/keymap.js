@@ -2,7 +2,7 @@
 import { h, toast, confirmDialog } from './ui.js';
 import { Studio, StudioError, openSerial } from './studio/client.js';
 import { createMock } from './studio/mock.js';
-import { hidLabel, hidGroups, MODS, split, withMods } from './studio/keycodes.js';
+import { hidLabel, hidGroups, MODS, split, withMods, usage } from './studio/keycodes.js';
 
 const S = { dev: null, t: null, info: null, beh: new Map(), km: null, layout: null, layer: 0, sel: null, locked: true, unsaved: false, busy: false, filter: '', renaming: false, poll: null };
 let chain = Promise.resolve();
@@ -169,7 +169,7 @@ function editor() {
   const list = [...S.beh.values()].sort((a, c) => a.name.localeCompare(c.name));
   const bsel = h('select', { class: 'select', 'aria-label': 'Behaviour', onchange: () => {
     const id = Number(bsel.value), beh = S.beh.get(id), nb = { id, p1: 0, p2: 0 };
-    const set = beh.sets[0]; if (set) { for (const [k, ds] of [['p1', set.p1], ['p2', set.p2]]) { const d = ds[0]; if (d?.kind === 'const') nb[k] = d.value; else if (d?.kind === 'range') nb[k] = Math.max(0, d.min); else if (d?.kind === 'layer') nb[k] = lay().id; } }
+    const set = beh.sets[0]; if (set) { for (const [k, ds] of [['p1', set.p1], ['p2', set.p2]]) { const d = ds[0]; if (d?.kind === 'const') nb[k] = d.value; else if (d?.kind === 'range') nb[k] = Math.max(0, d.min); else if (d?.kind === 'layer') nb[k] = lay().id; else if (d?.kind === 'hid') nb[k] = usage(7, 4); } }
     setBinding(nb);
   } }, list.map((x) => h('option', { value: x.id, selected: x.id === b.id }, x.name)));
   card.append(h('div', { class: 'grouplabel' }, 'Action'), bsel);
@@ -179,7 +179,7 @@ function editor() {
   if (beh.sets.length > 1) {
     const vs = h('select', { class: 'select', 'aria-label': 'Variant', onchange: () => {
       const ns = beh.sets[Number(vs.value)], nb = { id: b.id, p1: 0, p2: 0 };
-      for (const [k, ds] of [['p1', ns.p1], ['p2', ns.p2]]) { const d = ds[0]; if (d?.kind === 'const') nb[k] = d.value; else if (d?.kind === 'range') nb[k] = Math.max(0, d.min); else if (d?.kind === 'layer') nb[k] = lay().id; }
+      for (const [k, ds] of [['p1', ns.p1], ['p2', ns.p2]]) { const d = ds[0]; if (d?.kind === 'const') nb[k] = d.value; else if (d?.kind === 'range') nb[k] = Math.max(0, d.min); else if (d?.kind === 'layer') nb[k] = lay().id; else if (d?.kind === 'hid') nb[k] = usage(7, 4); }
       setBinding(nb);
     } }, beh.sets.map((s, i) => h('option', { value: i, selected: i === si }, [...s.p1, ...s.p2].map((d) => d.name).filter(Boolean).join(' ') || `Option ${i + 1}`)));
     card.append(h('div', { class: 'grouplabel' }, 'Variant'), vs);

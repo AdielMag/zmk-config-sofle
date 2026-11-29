@@ -30,6 +30,7 @@ export function demoConfig() {
 export function demoHid() {
   const et = new EventTarget();
   let live = P.packConfig(demoConfig()); let saved = live.slice(); let staged = live.slice(); let hasStage = false;
+  let tpLive = { ...P.TP_DEFAULTS, mom_curve: [...P.TP_DEFAULTS.mom_curve] }; let tpSaved = { ...tpLive, mom_curve: [...tpLive.mom_curve] };
   const t0 = Date.now();
   const resync = () => { staged = live.slice(); hasStage = false; };
   const hid = {
@@ -64,7 +65,44 @@ export function demoHid() {
         else { const g = live.slice(); g.set(data.subarray(6, 10), P.OFF_KEYS + (l * 60 + pos) * 4); const crc = P.crc16(g, 4, g.length); g[2] = crc & 255; g[3] = crc >> 8; live = g; resync(); p[0] = l; p[1] = pos; }
       } else if (cmd === P.CMD.DEFAULTS) { live = P.packConfig(P.defaultConfig()); saved = live.slice(); resync(); }
       else if (cmd === P.CMD.WALK) { /* nothing to show */ }
-      else if (cmd === P.CMD.GET_STATE) {
+      else if (cmd === P.CMD.TP_GET) {
+        p[0] = P.TP_VERSION;
+        p[1] = tpLive.cursor_pct & 0xff; p[2] = (tpLive.cursor_pct >> 8) & 0xff;
+        p[3] = tpLive.scroll_pct & 0xff; p[4] = (tpLive.scroll_pct >> 8) & 0xff;
+        p[5] = tpLive.tremble; p[6] = tpLive.dir;
+        p[7] = tpLive.mom_gain; p[8] = tpLive.mom_ms & 0xff; p[9] = (tpLive.mom_ms >> 8) & 0xff;
+        for (let i = 0; i < 8; i++) p[10 + i] = tpLive.mom_curve[i];
+      } else if (cmd === P.CMD.TP_SET) {
+        const mask = data[4];
+        const cursor = u16(1);
+        const scroll = u16(3);
+        const tremble = data[9];
+        const flags = data[10];
+        const dir = data[11];
+        const momGain = data[12], momMs = data[13] | (data[14] << 8), momCurve = Array.from(data.subarray(15, 23));
+        if (flags & P.TP_FLAG.DEFAULTS) {
+          tpLive = { ...P.TP_DEFAULTS, mom_curve: [...P.TP_DEFAULTS.mom_curve] };
+          tpSaved = { ...tpLive, mom_curve: [...tpLive.mom_curve] };
+        } else {
+          if (cursor < 25 || cursor > 400 || scroll < 5 || scroll > 400 || tremble > 8 || dir > 15 ||
+              momGain > 200 || momMs < 100 || momMs > 3000) {
+            status = P.ST.INVALID;
+          } else {
+            if (mask & P.TP_MASK.CURSOR) tpLive.cursor_pct = cursor;
+            if (mask & P.TP_MASK.SCROLL) tpLive.scroll_pct = scroll;
+            if (mask & P.TP_MASK.TREMBLE) tpLive.tremble = tremble;
+            if (mask & P.TP_MASK.DIR) tpLive.dir = dir;
+            if (mask & P.TP_MASK.MOM) { tpLive.mom_gain = momGain; tpLive.mom_ms = momMs; tpLive.mom_curve = momCurve; }
+            if (flags & P.TP_FLAG.SAVE) tpSaved = { ...tpLive, mom_curve: [...tpLive.mom_curve] };
+          }
+        }
+        p[0] = P.TP_VERSION;
+        p[1] = tpLive.cursor_pct & 0xff; p[2] = (tpLive.cursor_pct >> 8) & 0xff;
+        p[3] = tpLive.scroll_pct & 0xff; p[4] = (tpLive.scroll_pct >> 8) & 0xff;
+        p[5] = tpLive.tremble; p[6] = tpLive.dir;
+        p[7] = tpLive.mom_gain; p[8] = tpLive.mom_ms & 0xff; p[9] = (tpLive.mom_ms >> 8) & 0xff;
+        for (let i = 0; i < 8; i++) p[10 + i] = tpLive.mom_curve[i];
+      } else if (cmd === P.CMD.GET_STATE) {
         const top = Math.floor((Date.now() - t0) / 7000) % 3; // BASE -> LOWER -> RAISE -> ...
         p.set([1 | (top ? 1 << top : 0), 0, 0, 0, top, live[P.OFF_GLOBAL] ? 1 : 0, hasStage ? 1 : 0]);
       } else status = P.ST.BAD_CMD;

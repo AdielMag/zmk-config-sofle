@@ -32,6 +32,7 @@
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12h2.5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
   <symbol id="i-sun-dim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 4v2M12 18v2M4 12h2M18 12h2"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5c0 5 4.5 9.5 9.5 9.5-5 0-9.5 4.5-9.5 9.5 0-5-4.5-9.5-9.5-9.5 5 0 9.5-4.5 9.5-9.5z"/></symbol>
+  <symbol id="i-trackpad" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 15v5M3 15h18"/></symbol>
   <symbol id="i-keycap" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="3.5"/><rect x="6.5" y="7" width="11" height="8.5" rx="2" fill="currentColor" opacity="0.35"/></symbol>
   <symbol id="i-logo" viewBox="0 0 32 32">
     <rect x="3.5" y="8" width="2.8" height="3.4" rx="0.9" fill="currentColor" opacity="0.45"/>
@@ -67,6 +68,7 @@
   </div>
   <nav class="seg viewtabs" id="viewTabs" role="tablist" aria-label="Section">
     <button type="button" class="tab" role="tab" data-view="rgb" aria-selected="true"><svg class="ic tab-ic" aria-hidden="true"><use href="#i-spark"/></svg><span>Lighting</span></button>
+    <button type="button" class="tab" role="tab" data-view="trackpad" aria-selected="false"><svg class="ic tab-ic" aria-hidden="true"><use href="#i-trackpad"/></svg><span>Trackpad</span></button>
     <button type="button" class="tab" role="tab" data-view="keymap" aria-selected="false"><svg class="ic tab-ic" aria-hidden="true"><use href="#i-keycap"/></svg><span>Keymap</span></button>
   </nav>
   <span id="conn" class="status" data-state="off" role="status"><i class="dot" aria-hidden="true"></i><span id="connText">Not connected</span></span>
@@ -276,6 +278,15 @@
         </div>
       </section>
 
+      <section class="card" id="calCard" aria-labelledby="calTitle">
+        <div class="card-head">
+          <h2 id="calTitle">Color calibration <span data-help="calibration"></span></h2>
+          <button id="calReset" class="btn sm" type="button">Reset</button>
+        </div>
+        <p class="muted small hint">If the same colour looks different on the two halves, turn each half's red, green and blue up or down until they match. This shifts every colour and effect on that half. 100% = no change.</p>
+        <div id="calBody"></div>
+      </section>
+
       <section class="card" id="devCard" aria-labelledby="devTitle">
         <div class="card-head"><h2 id="devTitle">Keyboard <span data-help="device"></span></h2></div>
         <div class="btnlist">
@@ -295,6 +306,130 @@
     </div>
   </div>
 </main>
+
+<section id="trackpadView" class="trackpad-view" hidden aria-label="Trackpad settings">
+  <div class="card tp-card">
+    <div class="card-head">
+      <h2>Trackpad</h2>
+      <span id="tpStatus" class="chip-name">Saved</span>
+    </div>
+
+    <p id="tpNotice" class="notice" hidden>
+      <svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>
+      <span id="tpNoticeText">Update left half firmware to use trackpad settings</span>
+    </p>
+
+    <div class="tp-controls" id="tpControls">
+      <div class="grouplabel">
+        <span>Cursor speed</span>
+        <span class="grow"></span>
+        <output id="tpCursorVal" class="num">100%</output>
+      </div>
+      <div class="sliderrow">
+        <input id="tpCursor" type="range" min="25" max="400" step="1" value="100" class="pk-range" aria-label="Cursor speed">
+      </div>
+      <p class="muted small hint">Speed multiplier for cursor movement (25% to 400%, default 100%).</p>
+
+      <div class="grouplabel mt">
+        <span>Scroll speed</span>
+        <span class="grow"></span>
+        <output id="tpScrollVal" class="num">100%</output>
+      </div>
+      <div class="sliderrow">
+        <input id="tpScroll" type="range" min="5" max="400" step="1" value="100" class="pk-range" aria-label="Scroll speed">
+      </div>
+      <p class="muted small hint">Speed multiplier for two-finger scrolling (5% to 400%, default 100%).</p>
+
+      <div class="grouplabel mt">
+        <span>Tremble filter</span>
+        <span class="grow"></span>
+        <output id="tpTrembleVal" class="num">2 counts</output>
+      </div>
+      <div class="sliderrow">
+        <input id="tpTremble" type="range" min="0" max="8" step="1" value="0" class="pk-range" aria-label="Tremble filter">
+      </div>
+      <p class="muted small hint">Ignore tiny movements while your finger rests; raise if the cursor trembles, lower if slow precise movement feels sticky (default 0 = Off).</p>
+
+      <div class="grouplabel mt"><span>Direction</span></div>
+      <div class="switchrow">
+        <div>
+          <div class="lbl">Reverse vertical scroll</div>
+          <div class="muted small">Flip which way a two-finger swipe up/down scrolls.</div>
+        </div>
+        <button id="tpDirScrollV" class="switch" type="button" role="switch" aria-checked="false" aria-label="Reverse vertical scroll"><i></i></button>
+      </div>
+      <div class="switchrow">
+        <div>
+          <div class="lbl">Reverse horizontal scroll</div>
+          <div class="muted small">Flip which way a two-finger swipe left/right scrolls.</div>
+        </div>
+        <button id="tpDirScrollH" class="switch" type="button" role="switch" aria-checked="false" aria-label="Reverse horizontal scroll"><i></i></button>
+      </div>
+      <div class="switchrow">
+        <div>
+          <div class="lbl">Reverse cursor left/right</div>
+          <div class="muted small">Flip horizontal cursor movement.</div>
+        </div>
+        <button id="tpDirCursorX" class="switch" type="button" role="switch" aria-checked="false" aria-label="Reverse cursor left/right"><i></i></button>
+      </div>
+      <div class="switchrow">
+        <div>
+          <div class="lbl">Reverse cursor up/down</div>
+          <div class="muted small">Flip vertical cursor movement.</div>
+        </div>
+        <button id="tpDirCursorY" class="switch" type="button" role="switch" aria-checked="false" aria-label="Reverse cursor up/down"><i></i></button>
+      </div>
+      <p id="tpDirOld" class="muted small hint" hidden>Update the left half firmware to change direction.</p>
+
+      <div class="grouplabel mt"><span>Momentum</span></div>
+      <div id="tpMomBody">
+        <div class="grouplabel">
+          <span>Strength</span>
+          <span class="grow"></span>
+          <output id="tpMomGainVal" class="num">60%</output>
+        </div>
+        <div class="sliderrow">
+          <input id="tpMomGain" type="range" min="0" max="200" step="1" value="60" class="pk-range" aria-label="Momentum strength">
+        </div>
+        <p class="muted small hint">How much scrolling keeps going after you lift your fingers (0 = Off, default 60%).</p>
+
+        <div class="grouplabel mt">
+          <span>Duration</span>
+          <span class="grow"></span>
+          <output id="tpMomMsVal" class="num">1000 ms</output>
+        </div>
+        <div class="sliderrow">
+          <input id="tpMomMs" type="range" min="100" max="3000" step="50" value="1000" class="pk-range" aria-label="Momentum duration">
+        </div>
+
+        <div class="grouplabel mt"><span>Decay curve</span></div>
+        <svg id="tpMomCurve" class="mom-curve" viewBox="0 0 320 160" role="group" aria-label="Momentum decay curve"></svg>
+        <div class="mom-axis muted small"><span>0</span><span id="tpMomAxisEnd">1000 ms</span></div>
+        <p class="muted small hint">Drag a point (or focus it and press Up/Down) to shape how scroll speed fades after release.</p>
+        <div class="mom-presets" id="tpMomPresets" role="group" aria-label="Momentum presets">
+          <button type="button" class="btn" data-preset="off">Off</button>
+          <button type="button" class="btn" data-preset="light">Light</button>
+          <button type="button" class="btn" data-preset="default">Default</button>
+          <button type="button" class="btn" data-preset="long">Long glide</button>
+        </div>
+      </div>
+      <p id="tpMomOld" class="muted small hint" hidden>Update the left half firmware to tune momentum.</p>
+
+      <div class="divider"></div>
+
+      <div class="tp-actions">
+        <button id="btnTpSave" class="btn primary" type="button" disabled>
+          <svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>
+          <span>Save to keyboard</span>
+        </button>
+        <button id="btnTpDefaults" class="btn" type="button">
+          <svg class="ic" aria-hidden="true"><use href="#i-restore"/></svg>
+          <span>Reset to defaults</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
 
 <section id="studio" class="studio" hidden aria-label="Keymap editor"></section>
 
