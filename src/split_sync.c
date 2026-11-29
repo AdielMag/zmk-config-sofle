@@ -187,6 +187,7 @@ static void send_fx(void) {
     w[0] = f.reserved[3]; /* right half's own R,G,B calibration */
     w[1] = f.reserved[4];
     w[2] = f.reserved[5];
+    w[3] = f.reserved[7]; /* right half's blue->red mix */
     send(CMD_TRIM, w);
 }
 
@@ -563,6 +564,7 @@ static void rx_process(uint8_t cmd, const uint8_t w[8]) {
         f.reserved[3] = w[0];
         f.reserved[4] = w[1];
         f.reserved[5] = w[2];
+        f.reserved[7] = w[3];
         (void)rgbpk_set_fx(&f);
         break;
     }

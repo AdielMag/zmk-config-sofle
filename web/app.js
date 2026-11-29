@@ -670,12 +670,20 @@ function renderCal() {
           editFx({ trim: next }, 'cal' + (base + c));
         });
       });
+      const row = document.createElement('div'); row.className = 'sliderrow';
+      row.innerHTML = `<span class="rl">Blue → Red</span><input type="range" min="0" max="100" step="1" class="pk-range chM" aria-label="${name} blue into red" data-i="${base === 0 ? 6 : 7}" data-mix="1"><output class="num"></output>`;
+      body.append(row);
+      const mi = row.querySelector('input'), mk = base === 0 ? 6 : 7;
+      mi.addEventListener('input', () => {
+        const next = P.normTrim(S.cfg.fx?.trim); next[mk] = Number(mi.value);
+        editFx({ trim: next }, 'cal' + mk);
+      });
     }
   }
   body.querySelectorAll('input[data-i]').forEach((inp) => {
     const v = t[Number(inp.dataset.i)];
     if (document.activeElement !== inp) inp.value = v;
-    inp.nextElementSibling.textContent = `${100 + v}%`;
+    inp.nextElementSibling.textContent = inp.dataset.mix ? `${v}%` : `${100 + v}%`;
   });
   $('calReset').disabled = t.every((v) => v === 0);
 }

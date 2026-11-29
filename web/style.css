@@ -436,3 +436,4 @@ kbd { font: 600 12px ui-monospace, Consolas, monospace; padding: 2px 7px; border
 .pk-range.chB { background: linear-gradient(90deg, #121a2a, #4d7aff); }
 .calhalf { font-size: var(--fs-xs); font-weight: 650; color: var(--text-2); margin: var(--s4) 0 var(--s2); }
 .calhalf:first-child { margin-top: 0; }
+.pk-range.chM { background: linear-gradient(90deg, #121a2a, #8a4dff 60%, #ff4d9a); }

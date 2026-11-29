@@ -138,7 +138,7 @@ export function encodeTpSet(fields = {}, flags = 0) {
 
 /** SET_GLOBAL payload. fields: subset of {on,effect,speed,react,hue,sat,val,fx}. */
 export function encodeSetGlobal(fields, saveLater = false) {
-  const p = new Uint8Array(23);
+  const p = new Uint8Array(25);
   const set = (bit, off, v, wide) => { p[0] |= bit; p[off] = v & 0xff; if (wide) p[off + 1] = (v >> 8) & 0xff; };
   if ('on' in fields) set(G.ON, 1, fields.on ? 1 : 0);
   if ('effect' in fields) set(G.EFFECT, 2, fields.effect);
@@ -158,7 +158,7 @@ export function encodeSetGlobal(fields, saveLater = false) {
     p[15] = clamp(fx.star_density ?? 5, 1, 10);
     p[16] = clamp(fx.star_mode ?? 0, 0, 2);
     const t = normTrim(fx.trim);
-    for (let i = 0; i < 6; i++) p[17 + i] = t[i] & 0xff; // per-half R,G,B calibration (int8)
+    for (let i = 0; i < 8; i++) p[17 + i] = t[i] & 0xff; // per-half R,G,B calibration (int8)
   }
   p[9] = saveLater ? GF_SAVE_LATER : 0;
   return p;
@@ -182,11 +182,12 @@ export function encodeSetKey(layer, pos, e) {
   const p = new Uint8Array(6); p[0] = layer; p[1] = pos; packKey(e, p, 2); return p;
 }
 
-/** Per-half colour calibration: [leftR, leftG, leftB, rightR, rightG, rightB], each an offset from
- *  100 % in percent (0 = unchanged, -100..+100 = 0..200 %). Stored in fx.reserved[0..5]. */
-export const TRIM_ZERO = [0, 0, 0, 0, 0, 0];
+/** Per-half colour calibration: [leftR, leftG, leftB, rightR, rightG, rightB, leftBlueToRed, rightBlueToRed].
+ *  The first six are offsets from 100 % (0 = unchanged, -100..+100 = 0..200 %); the last two are
+ *  0..100 % of blue added into red. Stored in fx.reserved[0..7]. */
+export const TRIM_ZERO = [0, 0, 0, 0, 0, 0, 0, 0];
 export function normTrim(t) {
-  return Array.from({ length: 6 }, (_, i) => clamp(Math.round(Number(t?.[i]) || 0), -100, 100));
+  return Array.from({ length: 8 }, (_, i) => clamp(Math.round(Number(t?.[i]) || 0), i < 6 ? -100 : 0, 100));
 }
 
 export function packFx(fx, out, o = OFF_LAYERS + 8) {
@@ -198,7 +199,7 @@ export function packFx(fx, out, o = OFF_LAYERS + 8) {
   out[o + 5] = clamp(fx.star_density ?? 5, 1, 10);
   out[o + 6] = clamp(fx.star_mode ?? 0, 0, 2);
   const t = normTrim(fx.trim);
-  for (let i = 0; i < 6; i++) out[o + 7 + i] = t[i] & 0xff;
+  for (let i = 0; i < 8; i++) out[o + 7 + i] = t[i] & 0xff;
 }
 
 export function unpackFx(b, o = OFF_LAYERS + 8) {
@@ -212,7 +213,7 @@ export function unpackFx(b, o = OFF_LAYERS + 8) {
   if (angle >= 360) angle = 0;
   if (hue2 >= 360) hue2 = 180;
   if (sat2 > 100) sat2 = 100;
-  const trim = Array.from({ length: 6 }, (_, i) => { const v = (b[o + 7 + i] << 24) >> 24; return clamp(v, -100, 100); });
+  const trim = Array.from({ length: 8 }, (_, i) => { const v = (b[o + 7 + i] << 24) >> 24; return clamp(v, i < 6 ? -100 : 0, 100); });
   return { hue2, sat2, angle, star_density, star_mode, trim };
 }
 
