@@ -42,15 +42,15 @@ include:
   - board: nice_nano_v2
     shield: sofle_left nice_oled
     snippet: studio-rpc-usb-uart
-    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_RGBPK_MIX_B_TO_R=15
-    artifact-name: sofle_left_mix15
+    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_RGBPK_TRIM_R=85 -DCONFIG_RGBPK_TRIM_G=85
+    artifact-name: sofle_left_rg85
   - board: nice_nano_v2
     shield: sofle_left nice_oled
     snippet: studio-rpc-usb-uart
-    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_RGBPK_MIX_B_TO_R=30
-    artifact-name: sofle_left_mix30
+    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_RGBPK_TRIM_R=70 -DCONFIG_RGBPK_TRIM_G=70
+    artifact-name: sofle_left_rg70
   - board: nice_nano_v2
     shield: sofle_left nice_oled
     snippet: studio-rpc-usb-uart
-    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_RGBPK_MIX_B_TO_R=50
-    artifact-name: sofle_left_mix50
+    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_RGBPK_TRIM_R=55 -DCONFIG_RGBPK_TRIM_G=55
+    artifact-name: sofle_left_rg55
