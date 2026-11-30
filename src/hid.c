@@ -199,6 +199,12 @@ static uint8_t handle(const uint8_t *rq) {
                 fx.angle = sys_get_le16(&in[13]);
                 fx.star_density = in[15];
                 fx.star_mode = in[16];
+
+                for (int i = 0; i < 8; i++) { /* per-half colour calibration, signed */
+                    int v = CLAMP((int8_t)in[17 + i], i < 6 ? -100 : 0, 100);
+
+                    fx.reserved[i] = (uint8_t)(int8_t)v;
+                }
                 rgbpk_set_fx(&fx);
             }
         }

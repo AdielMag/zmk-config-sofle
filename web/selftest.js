@@ -84,10 +84,19 @@ export const tests = [
     const p = P.encodeSetGlobal({ hue: 300, val: 40 }, true); eq([p[0], p[5], p[6], p[8], p[9]], [0x10 | 0x40, 300 & 255, 1, 40, 1]);
     eq(P.encodeSetGlobal({ on: 1, effect: 3, speed: 2, react: 4, sat: 7 })[0], 1 | 2 | 4 | 8 | 32);
   }],
+  ['colour calibration bytes', () => {
+    const t = [-20, 0, 35, 100, -100, 5, 40, 100];
+    const p = P.encodeSetGlobal({ fx: { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0, trim: t } });
+    eq(p.length, 25); eq([...p.slice(17, 25)].map((v) => (v << 24) >> 24), t);
+    eq(P.normTrim([500, -500, 1.4, undefined, 0, 0, -5, 900]), [100, -100, 1, 0, 0, 0, 0, 100]);
+    const c = P.defaultConfig(); c.fx.trim = t;
+    eq(P.unpackConfig(P.packConfig(c)).fx.trim, t);
+    eq(P.unpackConfig(P.packConfig(P.defaultConfig())).fx.trim, [0, 0, 0, 0, 0, 0, 0, 0]);
+  }],
   ['config pack/unpack round trip + CRC', () => {
     const c = P.defaultConfig();
     c.g = { on: 1, effect: 5, speed: 4, react: 2, hue: 333, sat: 80, val: 30 };
-    c.fx = { hue2: 270, sat2: 90, angle: 45, star_density: 8, star_mode: 2 };
+    c.fx = { hue2: 270, sat2: 90, angle: 45, star_density: 8, star_mode: 2, trim: [-20, 0, 35, 100, -100, 5, 40, 100] };
     c.layers[0] = { react: 0xff, decay: 60, ripple_speed: 0, flags: 0, hue: 120, sat: 100, val: 30 };
     c.keys[3][59] = { mode: 3, hue: 359, sat: 1, val: 2 }; c.keys[1][0] = { mode: 2, hue: 128, sat: 50, val: 100 };
     const b = P.packConfig(c); eq(b.length, 1004); eq(P.checkConfigImage(b), null);

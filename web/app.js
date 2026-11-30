@@ -613,6 +613,7 @@ function renderGlobal() {
   setOpen($('gHlPickerWrap'), canHighlight && l0.val > 0);
   $('gHlHint').textContent = l0.val > 0 ? 'Pressed keys flash this colour across all layers.' : 'Automatic: soft white tinted opposite to the base colour.';
   pickers.hl.set(l0.hue, l0.sat, l0.val);
+  renderCal();
 }
 function renderAll() { renderTabs(); paintBoard(); renderKey(); renderLayer(); renderGlobal(); updateSelInfo(); touched(); }
 
@@ -643,12 +644,48 @@ function editGlobal(f, group) {
 function editFx(f, group) {
   if (!S.cfg.fx) S.cfg.fx = { hue2: 180, sat2: 100, angle: 0, star_density: 5, star_mode: 0 };
   const fx = S.cfg.fx, diff = {};
-  for (const k in f) if (fx[k] !== f[k]) diff[k] = f[k];
+  for (const k in f) if (JSON.stringify(fx[k]) !== JSON.stringify(f[k])) diff[k] = f[k];
   if (!Object.keys(diff).length) return;
   beginEdit(group || null);
   Object.assign(fx, diff);
   queueGlobal({ fx: S.cfg.fx });
   renderGlobal(); paintBoard(); touched();
+}
+// ---- per-half colour calibration (fx.trim = [leftR,G,B, rightR,G,B], offsets from 100 %) ----
+const CAL_HALVES = [['Left half', 0], ['Right half', 3]];
+const CAL_CH = [['Red', 'chR'], ['Green', 'chG'], ['Blue', 'chB']];
+function renderCal() {
+  const body = $('calBody'); if (!body) return;
+  const t = P.normTrim(S.cfg.fx?.trim);
+  if (!body.firstChild) {
+    for (const [name, base] of CAL_HALVES) {
+      const h = document.createElement('div'); h.className = 'calhalf'; h.textContent = name; body.append(h);
+      CAL_CH.forEach(([label, cls], c) => {
+        const row = document.createElement('div'); row.className = 'sliderrow';
+        row.innerHTML = `<span class="rl">${label}</span><input type="range" min="-100" max="100" step="1" class="pk-range ${cls}" aria-label="${name} ${label}" data-i="${base + c}"><output class="num"></output>`;
+        body.append(row);
+        const inp = row.querySelector('input');
+        inp.addEventListener('input', () => {
+          const next = P.normTrim(S.cfg.fx?.trim); next[base + c] = Number(inp.value);
+          editFx({ trim: next }, 'cal' + (base + c));
+        });
+      });
+      const row = document.createElement('div'); row.className = 'sliderrow';
+      row.innerHTML = `<span class="rl">Blue → Red</span><input type="range" min="0" max="100" step="1" class="pk-range chM" aria-label="${name} blue into red" data-i="${base === 0 ? 6 : 7}" data-mix="1"><output class="num"></output>`;
+      body.append(row);
+      const mi = row.querySelector('input'), mk = base === 0 ? 6 : 7;
+      mi.addEventListener('input', () => {
+        const next = P.normTrim(S.cfg.fx?.trim); next[mk] = Number(mi.value);
+        editFx({ trim: next }, 'cal' + mk);
+      });
+    }
+  }
+  body.querySelectorAll('input[data-i]').forEach((inp) => {
+    const v = t[Number(inp.dataset.i)];
+    if (document.activeElement !== inp) inp.value = v;
+    inp.nextElementSibling.textContent = inp.dataset.mix ? `${v}%` : `${100 + v}%`;
+  });
+  $('calReset').disabled = t.every((v) => v === 0);
 }
 function editGlobalHighlight(f, group) {
   beginEdit(group || null);
@@ -1015,6 +1052,8 @@ function initUi() {
     $('starDensityO').textContent = String(d);
     editFx({ star_density: d }, 'starDensity');
   });
+
+  $('calReset').onclick = () => editFx({ trim: [...P.TRIM_ZERO] }, 'calReset');
 
   $('gHlSwitch').onclick = () => {
     const on = $('gHlSwitch').getAttribute('aria-checked') === 'true';

@@ -191,6 +191,34 @@ static uint32_t apply_layers(struct led_rgb *px) {
     return excl;
 }
 
+/* Per-half colour calibration (Studio "Color calibration"). The LEDs of the two halves come from
+ * different batches, so the same colour looks different. fx.reserved[0..2] = left R,G,B,
+ * [3..5] = right R,G,B, [6] / [7] = left / right "blue into red" mix 0..100 %, each a signed offset from 100 % (0 = unchanged, -100..+100 = 0..200 %).
+ * The central is the left half, the peripheral is the right half. Applied to the final pixels, so
+ * effects, layers and keypress colours all shift together; the saved colours are untouched. */
+static void apply_trim(void) {
+#if defined(CONFIG_ZMK_SPLIT) && !defined(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    const int8_t *t = (const int8_t *)&rgbpk_cfg.fx.reserved[3];
+    int mix = (int8_t)rgbpk_cfg.fx.reserved[7];
+#else
+    const int8_t *t = (const int8_t *)&rgbpk_cfg.fx.reserved[0];
+    int mix = (int8_t)rgbpk_cfg.fx.reserved[6];
+#endif
+    if (t[0] == 0 && t[1] == 0 && t[2] == 0 && mix == 0) {
+        return;
+    }
+    int gr = 100 + t[0], gg = 100 + t[1], gb = 100 + t[2];
+
+    for (int i = 0; i < STRIP_NUM_PIXELS; i++) {
+        /* some blue dies look cyan: leak part of the blue into red to pull them toward violet */
+        int rr = pixels[i].r + pixels[i].b * mix / 100;
+
+        pixels[i].r = (uint8_t)MIN(255, rr * gr / 100);
+        pixels[i].g = (uint8_t)MIN(255, pixels[i].g * gg / 100);
+        pixels[i].b = (uint8_t)MIN(255, pixels[i].b * gb / 100);
+    }
+}
+
 static void write_black(void) {
     memset(pixels, 0, sizeof(pixels));
     int err = led_strip_update_rgb(strip, pixels, STRIP_NUM_PIXELS);
@@ -259,6 +287,7 @@ static void render(struct k_work *work) {
         }
     }
 
+    apply_trim();
     int err = led_strip_update_rgb(strip, pixels, STRIP_NUM_PIXELS);
     if (err < 0) {
         LOG_ERR("rgbpk: strip update failed (%d)", err);

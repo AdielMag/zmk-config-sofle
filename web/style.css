@@ -431,3 +431,9 @@ kbd { font: 600 12px ui-monospace, Consolas, monospace; padding: 2px 7px; border
 .mom-curve.disabled { opacity: .45; pointer-events: none; }
 .mom-axis { display: flex; justify-content: space-between; padding: var(--s1) 2px 0; font-variant-numeric: tabular-nums; }
 .mom-presets { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.pk-range.chR { background: linear-gradient(90deg, #2a1215, #ff4d4d); }
+.pk-range.chG { background: linear-gradient(90deg, #122a18, #4dff7a); }
+.pk-range.chB { background: linear-gradient(90deg, #121a2a, #4d7aff); }
+.calhalf { font-size: var(--fs-xs); font-weight: 650; color: var(--text-2); margin: var(--s4) 0 var(--s2); }
+.calhalf:first-child { margin-top: 0; }
+.pk-range.chM { background: linear-gradient(90deg, #121a2a, #8a4dff 60%, #ff4d9a); }

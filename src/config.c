@@ -151,9 +151,21 @@ static bool layer_valid(const struct rgbpk_layer_cfg *l) {
            l->hue < RGBPK_HUE_MAX && l->sat <= RGBPK_SAT_MAX && l->val <= RGBPK_VAL_MAX;
 }
 
+/* fx.reserved[0..7]: per-half R,G,B gain offsets, signed -100..+100 ([0..5]), blue->red mix 0..100 ([6],[7]) (see engine.c apply_trim) */
+static bool trim_valid(const struct rgbpk_effect_cfg *fx) {
+    for (int i = 0; i < 8; i++) {
+        int v = (int8_t)fx->reserved[i];
+
+        if (v < (i < 6 ? -100 : 0) || v > 100) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool fx_valid(const struct rgbpk_effect_cfg *fx) {
     return fx->hue2 < RGBPK_HUE_MAX && fx->sat2 <= RGBPK_SAT_MAX && fx->angle < 360 &&
-           fx->star_density <= 10 && fx->star_mode <= 2;
+           fx->star_density <= 10 && fx->star_mode <= 2 && trim_valid(fx);
 }
 
 /* 0 if valid, else -ENOTSUP (version), -EBADMSG (CRC) or -EINVAL (a value out of range). */
