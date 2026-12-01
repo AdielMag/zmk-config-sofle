@@ -123,7 +123,16 @@ static void wire_pack(uint8_t cmd, const uint8_t w[8], uint32_t *p1, uint32_t *p
 
 static bool due(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
 
-static void kick(uint32_t ms) { k_work_schedule(&tx_work, K_MSEC(ms)); }
+/* Schedule the tx pass, but never later than an already-pending one is due. k_work_schedule()
+ * alone ignores a new, sooner request while a long (phase/idle) timer is pending, which made a
+ * layer change reach the other half up to PHASE_MS late. */
+static void kick(uint32_t ms) {
+    if (k_work_delayable_is_pending(&tx_work) &&
+        k_ticks_to_ms_ceil32(k_work_delayable_remaining_get(&tx_work)) <= ms) {
+        return;
+    }
+    k_work_reschedule(&tx_work, K_MSEC(ms));
+}
 
 static int send(uint8_t cmd, const uint8_t w[8]) {
     uint32_t p1, p2;
@@ -269,7 +278,12 @@ static void tx_fn(struct k_work *work) {
         full_pending = true;
         full_due = now + CONNECT_FULL_MS - CONNECT_STATE_MS;
     }
-    if (state_left && due(now, state_due)) {
+    if (layer_left && due(now, layer_due)) {
+        send_layer();
+        if (--layer_left) {
+            layer_due = now + REPEAT_MS;
+        }
+    } else if (state_left && due(now, state_due)) {
         send_state();
         if (--state_left) {
             state_due = now + REPEAT_MS;
@@ -278,11 +292,6 @@ static void tx_fn(struct k_work *work) {
         send_fx();
         if (--fx_left) {
             fx_due = now + REPEAT_MS;
-        }
-    } else if (layer_left && due(now, layer_due)) {
-        send_layer();
-        if (--layer_left) {
-            layer_due = now + REPEAT_MS;
         }
     } else if (full_pending) {
         if (due(now, full_due)) {
