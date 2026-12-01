@@ -437,3 +437,28 @@ kbd { font: 600 12px ui-monospace, Consolas, monospace; padding: 2px 7px; border
 .calhalf { font-size: var(--fs-xs); font-weight: 650; color: var(--text-2); margin: var(--s4) 0 var(--s2); }
 .calhalf:first-child { margin-top: 0; }
 .pk-range.chM { background: linear-gradient(90deg, #121a2a, #8a4dff 60%, #ff4d9a); }
+
+
+/* ---- QMK-style keymap editor ---- */
+.kb-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+.kb-key { font-size: 13px; font-weight: 650; border-radius: 8px; }
+.kb-key.k-layer { background: rgba(134, 168, 255, .16); border-color: rgba(134, 168, 255, .5); color: #cfdcff; }
+.kb-key.k-mod { background: rgba(243, 187, 85, .12); border-color: rgba(243, 187, 85, .45); color: #f6d9a0; }
+.kb-key.k-media { background: rgba(98, 212, 140, .12); border-color: rgba(98, 212, 140, .4); color: #b6ecca; }
+.kb-key.k-spec { background: rgba(255, 133, 133, .1); border-color: rgba(255, 133, 133, .35); color: #ffc2c2; }
+.kb-key.sel { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.kb-key.drop { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+.kb-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.kb-sel { color: var(--text-2); font-size: var(--fs-sm); margin-right: var(--s2); }
+.kb-sel b { color: var(--text); }
+.kb-paltop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+.kb-pal .kb-search { width: 220px; }
+.kb-pal .kb-keys { max-height: none; overflow: visible; border: 0; background: none; padding: 0; }
+.kb-pal .kb-gl { gap: 5px; }
+.kb-pal .kb-opt { min-width: 44px; min-height: 36px; font-size: var(--fs-sm); cursor: grab; }
+.kb-pal .kb-opt:active { cursor: grabbing; }
+.kb-gt-hl { color: var(--accent); }
+.kb-strip .kb-opt { min-height: 30px; }
+.kb-lidx { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 5px; background: var(--surface-3); color: var(--text-3); font-size: 11px; font-weight: 700; }
+.kb-ltab[aria-selected="true"] .kb-lidx { background: var(--accent-soft); color: var(--accent); }
+.kb-ltab { cursor: grab; }

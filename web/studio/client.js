@@ -140,8 +140,8 @@ export function decodeKeymap(buf) {
 }
 
 // ---- Web Serial transport ----
-export async function openSerial() {
-  const port = await navigator.serial.requestPort();
+export async function openSerial(known) {
+  const port = known || await navigator.serial.requestPort();
   await port.open({ baudRate: 115200 });
   const t = { onData: () => {}, onClose: () => {}, port };
   const writer = port.writable.getWriter();

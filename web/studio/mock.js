@@ -21,8 +21,8 @@ export function createMock(lockedMs = 0) {
   keys.push(...row(100, 420, 5), ...row(800, 420, 5));
   const letters = 'QWERTYUIOPASDFGHJKLZXCVBNM1234567890';
   const mk = (i) => ({ id: 1, p1: usage(7, 4 + (i % 26)), p2: 0 });
-  let nextId = 4;
-  const mkLayer = (name) => ({ id: nextId++, name, bindings: keys.map((_, i) => name === 'Base' ? mk(i) : { id: 2, p1: 0, p2: 0 }) });
+  const IDS = [0, 3, 1, 2]; let nextIdx = 0;
+  const mkLayer = (name) => ({ id: IDS[nextIdx++], name, bindings: keys.map((_, i) => name === 'Base' ? mk(i) : { id: 2, p1: 0, p2: 0 }) });
   let km = { layers: [mkLayer('Base'), mkLayer('Lower')], available: 3, maxName: 20 }; void letters;
   const dev = {
     onClose() {}, onNotify() {},

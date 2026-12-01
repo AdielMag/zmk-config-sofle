@@ -1,9 +1,10 @@
 import * as P from './proto.js';
-import { LABELS, LAYER_NAMES } from './labels.js';
+import { LABELS, LAYER_NAMES, LIVE, applyLive } from './labels.js';
+const vis = () => LIVE.slots ?? LAYER_NAMES.map((_, i) => i); // layer slots (ids) the keyboard has, in keymap order
 import { POS2LED, LED_X, LED_Y, NO_LED, MIRROR } from './layout.js';
 import { $, h, icon, mountHelp, toast, confirmDialog, isPopOpen, clamp } from './ui.js';
 import { createPicker, ledCss } from './picker.js';
-import { initKeymap } from './keymap.js';
+import { initKeymap, connectKeymap } from './keymap.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
@@ -458,11 +459,13 @@ function renderTabs() {
     });
     t.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
-      const i = (S.layer + (e.key === 'ArrowRight' ? 1 : 3)) % 4; selectLayer(i); $('tab' + i).focus();
+      const v = vis(), i = v[(Math.max(0, v.indexOf(S.layer)) + (e.key === 'ArrowRight' ? 1 : v.length - 1)) % v.length]; selectLayer(i); $('tab' + i).focus();
     });
   }
   [...t.children].forEach((b, i) => {
     const live = !!(S.mask & (1 << i)), top = i === S.top;
+    b.style.display = vis().includes(i) ? '' : 'none'; b.style.order = vis().indexOf(i);
+    if (b.firstChild) b.firstChild.textContent = LAYER_NAMES[i];
     b.setAttribute('aria-selected', i === S.layer); b.tabIndex = i === S.layer ? 0 : -1;
     b.classList.toggle('below', live && !top); b.classList.toggle('ontop', top);
     const note = top ? 'active on the keyboard now' : live ? 'active, covered by a higher layer' : '';
@@ -489,7 +492,7 @@ function renderKey() {
 function renderLayer() {
   $('layerName').textContent = LAYER_NAMES[S.layer];
   const src = $('copySrc'), keep = src.value;
-  src.textContent = ''; LAYER_NAMES.forEach((n, i) => { if (i !== S.layer) src.add(new Option(n, i)); });
+  src.textContent = ''; LAYER_NAMES.forEach((n, i) => { if (i !== S.layer && vis().includes(i)) src.add(new Option(n, i)); });
   if (keep && keep !== String(S.layer)) src.value = keep;
 }
 const GRADIENT_PRESETS = [
@@ -1171,6 +1174,23 @@ function initUi() {
   setTpDisabled(true);
 }
 
+// Real keymap read from the keyboard (Keymap tab): names + key caps for every layer.
+window.addEventListener('sofle-keymap', (e) => {
+  applyLive(e.detail.names, e.detail.labels, e.detail.ids);
+  if (!vis().includes(S.layer)) S.layer = vis()[0];
+  if (S.ready) { renderTabs(); paintBoard(); renderKey(); renderLayer(); }
+});
+
+// "Keymap from keyboard" chip next to the layer tabs: one click grants the serial port, then it reconnects by itself.
+let kmLive = false;
+function paintKmChip() {
+  let c = $('kmSync');
+  if (!c) { c = h('button', { type: 'button', class: 'btn sm', id: 'kmSync', onclick: () => connectKeymap() }); $('tabs').after(c); }
+  c.textContent = kmLive ? '✓ Layers & keys read from keyboard' : 'Read layers & keys from keyboard';
+  c.disabled = kmLive; c.title = kmLive ? 'Names and key caps follow your real keymap.' : 'Connect the keyboard serial port once so this tab shows your real keymap.';
+}
+window.addEventListener('sofle-keymap-status', (e) => { kmLive = e.detail.live; paintKmChip(); });
+
 // ---------- boot ----------
 async function boot() {
   if (params.has('selftest')) {
@@ -1185,6 +1205,7 @@ async function boot() {
   }
   initUi(); renderAll(); showView(false);
   initKeymap($('studio'));
+  paintKmChip();
   if (params.get('view') === 'keymap') setTimeout(() => { document.querySelector('#viewTabs [data-view=keymap]').click(); if (DEMO) document.querySelector('#studio .btn.primary')?.click(); }, 0);
   if (params.get('view') === 'trackpad') setTimeout(() => { document.querySelector('#viewTabs [data-view=trackpad]').click(); }, 0);
   document.querySelectorAll('#viewTabs .tab').forEach((b) => { b.onclick = () => {
