@@ -1,1 +1,12 @@
 firmware/
+*.log
+*_log.txt
+boot_log*.txt
+live_*.txt
+__pycache__/
+photos/
+boot_log.py
+flash_watch.py
+live_keys.py
+render_vdd.py
+uf2_to_hex.py
