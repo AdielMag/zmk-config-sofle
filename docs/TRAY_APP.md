@@ -2,6 +2,8 @@
 
 A lightweight, portable Windows desktop companion that sits in your **hidden icons** (notification area / system tray).
 
+The source and the prebuilt `MySofleHost.exe` live in **[AdielMag/sofle-studio](https://github.com/AdielMag/sofle-studio)** under `host/MySofleHost/`, not in this repo. Paths below are relative to that repo.
+
 ## What it does
 1. **Hidden Icons Tray Presence**: Lives quietly in the tray with a custom keyboard icon.
 2. **HE/EN Layout Monitoring**: Automatically monitors active Windows input language (`Alt+Shift` / `Win+Space`) and pushes `EN` or `HE` directly to the Sofle nice!oled display widget over Raw HID, along with time and volume.

@@ -50,7 +50,7 @@ Run it:
 
 ## Host program (keyboard language on the OLED)
 
-`host/` holds the config for `qmk-hid-host` (`zmk-hid-host.exe`), which sends the Windows keyboard language (EN/HE) to the OLED over raw HID. Setup is in [host/README.md](host/README.md). [docs/TRAY_APP.md](docs/TRAY_APP.md) describes a Windows tray companion (`MySofleHost`) that does the same and also opens the web app; its source is not part of this repo.
+`host/` holds the config for `qmk-hid-host` (`zmk-hid-host.exe`), which sends the Windows keyboard language (EN/HE) to the OLED over raw HID. Setup is in [host/README.md](host/README.md). [docs/TRAY_APP.md](docs/TRAY_APP.md) describes a Windows tray companion (`MySofleHost`) that does the same and also opens the web app; its source is in [AdielMag/sofle-studio](https://github.com/AdielMag/sofle-studio) (`host/MySofleHost/`).
 
 ## Building
 
@@ -88,7 +88,7 @@ Layers are defined in `config/sofle.keymap` (6 columns per half, 5 thumb keys pe
 | 0 | base | default | QWERTY, ESC and TAB on the left, Backspace on the right, Shift on both bottom rows; thumbs: GUI Alt Ctrl Lower Space / Enter Raise Ctrl Alt GUI; encoder push = mute |
 | 1 | lower | hold left Lower thumb | F1-F12, digits, shifted symbols, brackets; RGB toggle, RGB effect, brightness up/down, keypress effect, LED walk test, `&ext_power EP_ON`, `&bootloader` |
 | 2 | raise | hold right Raise thumb | Arrows, PgUp/PgDn, modifiers on the home row (Alt Ctrl Shift), Caps Lock, Insert, PrtSc, Menu, Del, Backspace, undo/cut/copy/paste |
-| 3 | adjust | no key in the default keymap (add an `&mo 3` binding, for example in the Keymap tab) | Bluetooth clear and select profile 1-5, `&bootloader` x2, RGB hue/saturation/effect/brightness/toggle, `&studio_unlock` |
+| 3 | adjust | hold Lower, then press the Raise thumb (or Raise, then Lower) | Bluetooth clear and select profile 1-5, `&bootloader` x2, RGB hue/saturation/effect/brightness/toggle, `&studio_unlock` |
 
 The `sensor-bindings` map the left encoder to volume and the right encoder to PgUp/PgDn, but the right encoder is disabled in the trackpad build.
 
